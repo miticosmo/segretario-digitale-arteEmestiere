@@ -7,6 +7,7 @@ export default function Login() {
   const [email, setEmail] = useState(''); const [msg, setMsg] = useState('');
   async function go(e: React.FormEvent) {
     e.preventDefault();
+    if (!process.env.NEXT_PUBLIC_SUPABASE_URL) { setMsg('Versione di prova: non serve accedere.'); return; }
     const { error } = await supabaseBrowser().auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin, shouldCreateUser: false } });
     setMsg(error ? 'Accesso non riuscito: controlla l\'indirizzo.' : 'Ti ho mandato un link: aprilo da questo telefono.');
   }

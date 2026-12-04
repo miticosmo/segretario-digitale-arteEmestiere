@@ -2,16 +2,31 @@
 
 App web installabile (PWA) per creare preventivi edili **a voce**: il dipendente detta cliente, lavorazioni e misure; l'AI compila i campi dal catalogo; lui controlla, genera il PDF e lo invia su WhatsApp. Progetto MitiCosmo, pensato per essere riusato con altri artigiani cambiando solo catalogo e configurazione.
 
-## Stato
+## Stato — v0.2.0-alpha (Windows)
+
+**Due modalità, decise in automatico dalle variabili d'ambiente** (`/api/config`):
+
+| | Modalità **prova** (nessuna chiave) | Modalità **completa** |
+|---|---|---|
+| Estrazione | regole locali (`local-extract.ts`), gratis | Gemini a pagamento, con login |
+| Dettatura | riconoscimento vocale di Edge/Chrome | registrazione → Gemini (audio non conservato) |
+| Catalogo | incluso (94 voci) | database Supabase |
+| Bozze, numerazione, feedback | nel browser di quel PC | database (numerazione atomica) |
 
 | Parte | Stato |
 |---|---|
-| Logica di dominio (calcoli, parsing, doppioni, filtro catalogo, unione stato) | ✅ portata dal prototipo, 21 test |
-| Schema database con RLS multi-azienda, numerazione atomica, audit, feedback | ✅ `supabase/migrations/0001_init.sql` |
-| Endpoint estrazione (audio o testo → Gemini → validazione → log) | ✅ `src/app/api/estrai` (da provare con chiave reale) |
-| Feedback a fine preventivo + pagina qualità `/admin` | ✅ base |
-| Schermata unica Detta → Controlla → Genera | 🟡 scheletro funzionante, da completare con le funzioni del prototipo |
-| PDF e invio WhatsApp | ⏳ settimana 3 (`src/app/api/preventivi/[id]/pdf`) |
+| App installabile da Edge/Chrome (manifest, icone, service worker, pulsante «Installa app») | ✅ |
+| Schermata a due colonne per PC (si impila su telefono) | ✅ |
+| Detta o scrivi → cliente, voci, domande sulle misure mancanti | ✅ |
+| Conferma / conferma tutte, Annulla (Ctrl+Z), scelta doppioni, suggerimento di listino, avvisi cliccabili, prezzo fuori range | ✅ |
+| Anteprima foglio A4 con logo → Stampa / Salva PDF, copia testo | ✅ |
+| Feedback Ottimo/Discreto/Pessimo (in prova resta nel browser) | ✅ |
+| Logica di dominio + estrattore locale | ✅ 39 test vitest |
+| E2E (desktop 1366×768 e telefono) | ✅ 32 controlli Playwright |
+| Database con RLS, endpoint Gemini, `/admin` | ✅ scritti, da provare con chiavi reali |
+| PDF generato dal server e invio WhatsApp | ⏳ beta |
+
+Attivazione dei servizi e installazione sul PC del cliente: **[docs/ATTIVAZIONE-SERVIZI.md](docs/ATTIVAZIONE-SERVIZI.md)**.
 
 ## Regole che il codice garantisce
 
@@ -49,7 +64,9 @@ ORG_ID=<org_id> npm run catalog:import
 ### 3. Sviluppo
 ```bash
 npm run dev          # http://localhost:3000
-npm test             # test di dominio
+npm test             # test di dominio ed estrattore locale
+npm run build && npm start   # poi, in un altro terminale:
+npm run test:e2e     # E2E Playwright in modalità prova (pip install playwright && playwright install chromium)
 npm run typecheck
 ```
 

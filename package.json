@@ -1,8 +1,8 @@
 {
   "name": "segretario-digitale",
-  "version": "0.1.0",
+  "version": "0.2.0-alpha",
   "private": true,
-  "description": "Segretario Digitale per preventivi edili a voce (Arte e Mestiere) \u2014 MitiCosmo",
+  "description": "Segretario Digitale per preventivi edili a voce (Arte e Mestiere) — MitiCosmo",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "catalog:import": "tsx scripts/import-catalog.ts"
+    "catalog:import": "tsx scripts/import-catalog.ts",
+    "test:e2e": "python3 scripts/e2e_demo.py http://localhost:3000"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",

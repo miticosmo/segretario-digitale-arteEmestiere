@@ -1,8 +1,10 @@
 import { redirect } from 'next/navigation';
 import { currentMember } from '@/lib/supabase/server';
+import { appMode } from '@/lib/config';
 
 /** Pagina riservata (owner/admin): qualità dell'AI dal lavoro reale. RLS: feedback leggibili solo dagli admin. */
 export default async function Admin() {
+  if (appMode().mode === 'demo') redirect('/');            // in prova i feedback restano nel browser
   const me = await currentMember();
   if (!me || !['owner', 'admin'].includes(me.role)) redirect('/');
   const { data: sum } = await me.sb.from('quality_summary').select('*').eq('org_id', me.orgId).maybeSingle();

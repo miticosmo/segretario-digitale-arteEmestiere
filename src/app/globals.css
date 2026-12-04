@@ -1,16 +1,65 @@
 /* Colori ufficiali dal logo vettoriale Arte e Mestiere */
-:root { --navy:#0f2a7d; --red:#ad0518; --sky:#219dc7; --bg:#eef3f7; --surface:#fff; --ink:#0f1f3a; --muted:#566377; --line:#d6dfe8; --warn:#9a5b00; --warnbg:#fff3dc; color-scheme: light; }
-* { box-sizing: border-box } html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, 'Segoe UI', Roboto, sans-serif }
-header.top { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--surface); border-bottom:4px solid var(--navy) }
-header.top img { height:44px } header.top b { letter-spacing:.2em; text-transform:uppercase }
-main { max-width: 760px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px }
+:root { --navy:#0f2a7d; --red:#ad0518; --sky:#219dc7; --bg:#eef3f7; --surface:#fff; --ink:#0f1f3a; --muted:#566377; --line:#d6dfe8;
+  --warn:#9a5b00; --warnbg:#fff3dc; --ok:#0b6b3a; --info:#0b5a7a; --infobg:#e3f3fa; color-scheme: light; }
+* { box-sizing: border-box } html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 'Segoe UI', system-ui, Roboto, sans-serif }
+header.top { display:flex; align-items:center; gap:12px; padding:8px 20px; background:var(--surface); border-bottom:4px solid var(--navy); -webkit-app-region: drag }
+header.top img { height:40px } header.top b { letter-spacing:.2em; text-transform:uppercase } header.top .sub { color: var(--muted); font-size:.9rem }
+.appbar { display:flex; align-items:center; gap:10px; max-width:1280px; margin:0 auto; padding:12px 20px 0 }
+.badge { font-size:.8rem; font-weight:700; padding:4px 10px; border-radius:99px } .badge.demo { background:var(--warnbg); color:var(--warn) } .badge.live { background:#e2f5ea; color:var(--ok) }
+.layout { max-width:1280px; margin:0 auto; padding:12px 20px 32px; display:grid; grid-template-columns: minmax(320px, 5fr) 7fr; gap:16px; align-items:start }
+.col { display:flex; flex-direction:column; gap:16px; min-width:0 }
+@media (max-width: 900px) { .layout { grid-template-columns: 1fr; padding: 12px } .appbar { padding: 12px 12px 0; flex-wrap: wrap } }
+@media (min-width: 901px) { .layout > .col:first-child { position: sticky; top: 12px } }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px }
-.mic { width: 104px; height: 104px; border-radius: 50%; border: 0; background: var(--navy); color: #fff; font-size: 2rem; display: block; margin: 8px auto; cursor: pointer }
-.mic.rec { background: var(--red) } .center { text-align: center }
-.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 16px; font: inherit; font-weight: 600; cursor: pointer }
-.btn.primary { background: var(--navy); color: #fff; border-color: var(--navy) } .btn:disabled { opacity: .5 }
-.voce { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px }
-.voce.check { border-left: 4px solid var(--warn) } .chip { font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--warnbg); color: var(--warn) }
-.muted { color: var(--muted); font-size: .9rem } .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
-dialog { border: 0; border-radius: 16px; padding: 20px; max-width: 420px; width: calc(100% - 32px) } dialog::backdrop { background: rgba(15,31,58,.45) }
-.big { flex: 1; padding: 16px 8px; font-size: 1.05rem }
+.card.warn { background: var(--warnbg); border-color: #f0d9a8 } .card ul { margin: 6px 0; padding-left: 20px }
+.h { font-size: 1.1rem; margin: 0 0 10px } .center { text-align: center } .small { font-size: .85rem } .muted { color: var(--muted); font-size: .9rem }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0) }
+.mic { width: 108px; height: 108px; border-radius: 50%; border: 0; background: var(--navy); color: #fff; font-size: 2.2rem; display: block; margin: 6px auto; cursor: pointer; box-shadow: 0 6px 18px rgba(15,42,125,.25) }
+.mic.rec { background: var(--red); animation: pulse 1.2s infinite } .mic:focus-visible { outline: 4px solid var(--sky); outline-offset: 3px }
+@keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(173,5,24,.45) } 50% { box-shadow: 0 0 0 14px rgba(173,5,24,0) } }
+@media (prefers-reduced-motion: reduce) { .mic.rec { animation: none } }
+.interim { font-style: italic; color: var(--info) }
+.typed { display:flex; flex-direction:column; gap:8px; margin-top:8px; text-align:left } .typed .btn { align-self:flex-end }
+textarea, input, select { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #fff; color: var(--ink); width: 100% }
+input:focus, textarea:focus, select:focus { outline: 2px solid var(--sky); border-color: var(--sky) }
+input.missing { border-color: var(--red); background: #fff5f6 }
+label { display:flex; flex-direction:column; gap:4px; font-size:.85rem; font-weight:600; color: var(--muted) } label.block { margin: 6px 0 }
+.grid2 { display:grid; grid-template-columns: 1fr 1fr; gap: 10px } @media (max-width: 480px) { .grid2 { grid-template-columns: 1fr } }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 9px 14px; font: inherit; font-weight: 600; cursor: pointer; color: var(--ink) }
+.btn:hover:not(:disabled) { border-color: var(--navy) } .btn:disabled { opacity: .45; cursor: not-allowed }
+.btn.primary { background: var(--navy); color: #fff; border-color: var(--navy) } .btn.big { padding: 13px 20px; font-size: 1.05rem; flex: 1 }
+.btn.ghost { border-style: dashed; width: 100%; margin-top: 4px; color: var(--muted) } .btn.sm { padding: 6px 12px; margin-top: 8px } .btn.x { padding: 2px 10px; font-size: 1.1rem; line-height: 1.2 }
+.link { background: none; border: 0; padding: 0; color: var(--navy); text-decoration: underline; cursor: pointer; font: inherit } .link.hard { color: var(--red) }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center } .between { justify-content: space-between }
+.voce { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px }
+.voce.check { border-left: 5px solid var(--warn) } .voce.bad { border-left: 5px solid var(--red) }
+.voce p { margin: 4px 0 } .voce details p { margin: 6px 0; color: var(--muted) }
+.fields { margin-top: 8px; align-items: flex-end } .fields label { width: 96px } .fields label:nth-child(2) { width: 108px } .fields label:nth-child(4) { width: 80px }
+.amount { margin-left: auto; font-weight: 700; font-size: 1.05rem; padding-bottom: 8px }
+.chip { font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--warnbg); color: var(--warn) } .chip.info { background: var(--infobg); color: var(--info) }
+.merge { background: var(--warnbg); border-radius: 8px; padding: 8px 10px; margin: 6px 0 } .sug { background: var(--infobg); border-radius: 8px; padding: 6px 10px }
+.err { color: var(--red); font-weight: 600 } .warn-t { color: var(--warn) } .empty { padding: 12px 0 }
+.total .row { padding: 3px 0 } .total .grand { font-size: 1.35rem; font-weight: 800; border-top: 2px solid var(--navy); margin-top: 6px; padding-top: 8px }
+.issues { background: #fff5f6; border-radius: 8px; padding: 8px 12px; margin: 10px 0 } .total .btn { margin-top: 10px }
+details summary { cursor: pointer; font-weight: 600 }
+dialog { border: 0; border-radius: 16px; padding: 20px; max-width: 440px; width: calc(100% - 32px) } dialog::backdrop { background: rgba(15,31,58,.45) }
+dialog .big { flex: 1; padding: 16px 8px; font-size: 1.05rem }
+/* ---- anteprima e foglio preventivo ---- */
+.preview { position: fixed; inset: 0; background: #5b6676; overflow: auto; z-index: 50; padding: 0 0 40px }
+.preview-bar { position: sticky; top: 0; display: flex; gap: 8px; align-items: center; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--line) }
+.sheet { background: #fff; width: 210mm; min-height: 297mm; margin: 20px auto; padding: 16mm 15mm; color: #111; font-size: 10.5pt; box-shadow: 0 8px 30px rgba(0,0,0,.3) }
+@media (max-width: 900px) { .sheet { width: auto; min-height: 0; margin: 10px; padding: 16px } }
+.sheet-head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid var(--navy); padding-bottom: 8px }
+.sheet-head img { height: 30mm } .sheet-meta { text-align: right } .sheet-meta h2 { margin: 0 0 4px; color: var(--navy); letter-spacing: .15em; font-size: 16pt }
+.sheet-client { margin: 12px 0 12px auto; width: 45%; border: 1px solid #ccd; border-radius: 6px; padding: 8px 10px } .sheet-client .lbl { font-size: 8.5pt; color: #666 }
+.sheet-table { width: 100%; border-collapse: collapse; margin-top: 8px } .sheet-table th { background: var(--navy); color: #fff; font-size: 9pt; text-align: left; padding: 5px 6px }
+.sheet-table td { border-bottom: 1px solid #dde; padding: 6px; vertical-align: top } .sheet-table td.descr { white-space: pre-line; width: 55% } .r { text-align: right; white-space: nowrap }
+.sheet-tot { margin: 10px 0 0 auto; border-collapse: collapse; min-width: 45% } .sheet-tot td { padding: 4px 6px } .sheet-tot .grand td { border-top: 2px solid var(--navy); font-weight: 800; font-size: 12pt }
+.sheet-foot { margin-top: 18px; font-size: 8.5pt; color: #444 } .sign { display: flex; justify-content: space-between; margin-top: 28px } .sign span { border-top: 1px solid #888; width: 40%; padding-top: 4px; text-align: center }
+.sheet-table tr { break-inside: avoid }
+@media print {
+  @page { size: A4; margin: 0 }
+  body { background: #fff } .no-print { display: none !important }
+  .preview { position: static; background: #fff; padding: 0; overflow: visible } .sheet { box-shadow: none; margin: 0; width: auto; min-height: 0 }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact }
+}
