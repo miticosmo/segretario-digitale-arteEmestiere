@@ -1,0 +1,96 @@
+# Segretario Digitale — Arte e Mestiere
+
+App web installabile (PWA) per creare preventivi edili **a voce**: il dipendente detta cliente, lavorazioni e misure; l'AI compila i campi dal catalogo; lui controlla, genera il PDF e lo invia su WhatsApp. Progetto MitiCosmo, pensato per essere riusato con altri artigiani cambiando solo catalogo e configurazione.
+
+## Stato
+
+| Parte | Stato |
+|---|---|
+| Logica di dominio (calcoli, parsing, doppioni, filtro catalogo, unione stato) | ✅ portata dal prototipo, 21 test |
+| Schema database con RLS multi-azienda, numerazione atomica, audit, feedback | ✅ `supabase/migrations/0001_init.sql` |
+| Endpoint estrazione (audio o testo → Gemini → validazione → log) | ✅ `src/app/api/estrai` (da provare con chiave reale) |
+| Feedback a fine preventivo + pagina qualità `/admin` | ✅ base |
+| Schermata unica Detta → Controlla → Genera | 🟡 scheletro funzionante, da completare con le funzioni del prototipo |
+| PDF e invio WhatsApp | ⏳ settimana 3 (`src/app/api/preventivi/[id]/pdf`) |
+
+## Regole che il codice garantisce
+
+1. **Prezzi e calcoli solo dal codice.** Il modello riceve il catalogo senza prezzi; il prezzo è quello di listino o quello dettato (segnalato). Importi in centesimi, arrotondamento per riga (verificato sul modello Excel reale: 8.098,20 €).
+2. **Misure mai stimate.** Quantità mancante o illeggibile → domanda.
+3. **Dati cliente mai inventati né sovrascritti.**
+4. **Voci confermate intoccabili** salvo correzione esplicita ("anzi…", "togli…").
+5. **Doppia validazione** della risposta AI: `responseSchema` di Gemini + zod sul server, un solo nuovo tentativo.
+6. **Tracciabilità:** ogni estrazione salvata in `extraction_runs` (trascrizione, risposta, versione prompt, modello, latenza). L'audio non viene conservato.
+
+## Avvio
+
+### 1. Servizi da creare
+- **Supabase**: nuovo progetto in regione **UE (Francoforte)**. Auth → Email con magic link; disattiva le iscrizioni libere (gli utenti li inviti tu).
+- **Google Cloud**: progetto **con fatturazione attiva**, abilita la Gemini API, crea la chiave. Il livello gratuito non è utilizzabile: per utenti nell'UE servono i servizi a pagamento, e solo questi non usano i dati per migliorare i prodotti Google.
+- **Netlify**: sito collegato al repository (build `npm run build`).
+
+### 2. Configurazione
+```bash
+cp .env.example .env.local      # compila le chiavi
+npm install
+npx supabase link --project-ref <ref> && npx supabase db push   # applica lo schema
+```
+Crea l'azienda e il primo utente (SQL editor di Supabase):
+```sql
+insert into organizations(name) values ('Arte e Mestiere') returning id;   -- annota l'id
+-- invita l'utente da Auth → Users, poi:
+insert into memberships(org_id, user_id, role) values ('<org_id>', '<user_id>', 'owner');
+```
+Importa il catalogo (94 voci dai modelli Excel):
+```bash
+ORG_ID=<org_id> npm run catalog:import
+```
+
+### 3. Sviluppo
+```bash
+npm run dev          # http://localhost:3000
+npm test             # test di dominio
+npm run typecheck
+```
+
+## Struttura
+
+```
+src/
+  app/
+    page.tsx                 schermata unica (Detta → Controlla → Genera)
+    login/                   accesso con link via email
+    admin/                   qualità dell'AI (solo owner/admin)
+    api/estrai/              audio/testo → Gemini → stato aggiornato
+    api/feedback/            voto a fine preventivo
+    api/preventivi/[id]/pdf  (settimana 3)
+  components/                microfono (MediaRecorder), popup feedback
+  lib/
+    domain/                  logica pura e testata: numeri, calcoli, IVA, catalogo, doppioni, unione
+    ai/                      prompt v2.2, schema, client Gemini
+    supabase/                client server/browser
+supabase/
+  migrations/0001_init.sql   tabelle, RLS, numerazione atomica, vista qualità
+  seed/catalogo.json         catalogo estratto dai preventivi reali
+tests/                       vitest
+```
+
+## Piano (≈ 40 ore, 2 h/giorno)
+
+| Settimana | Obiettivo | Fatto quando |
+|---|---|---|
+| 1 · 4-10 dic | Servizi attivi, schema applicato, catalogo importato, `/api/estrai` provato con dettature reali | Una dettatura vera produce voci corrette e una riga in `extraction_runs` |
+| 2 · 11-17 dic | Schermata completa: proposta di catalogo, scelta doppioni, annulla, avvisi cliccabili, regola IVA | Un preventivo completo si fa dal telefono senza toccare la tastiera |
+| 3 · 18-24 dic | PDF con layout Arte e Mestiere, condivisione WhatsApp, archivio e stati, numero ufficiale | PDF inviato su WhatsApp con numero 2026-NNN |
+| 4 · fine dic / inizio gen | Prova con Arte e Mestiere, correzioni, informativa privacy, consegna | Beta in uso, feedback in arrivo su `/admin` |
+
+## Da decidere con Arte e Mestiere
+- Regola IVA per tipo cliente (oggi 10/22/22, **da confermare con il commercialista**) → `organizations.settings.iva`.
+- Revisione del catalogo: titoli brevi, unità, prezzi 2026, voci da tenere.
+- Dati bancari e intestazione per il PDF (in variabile server, non nel database).
+
+## Privacy (GDPR)
+- Dati in UE (Supabase Francoforte); Gemini a pagamento (nessun uso dei dati per addestramento).
+- Audio non conservato; trascrizioni in `extraction_runs` con conservazione 12 mesi (job di pulizia da schedulare).
+- Feedback senza dati del cliente finale.
+- Da preparare: informativa per i clienti di Arte e Mestiere, nomina dei fornitori come responsabili del trattamento.

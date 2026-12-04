@@ -1,0 +1,10 @@
+{
+  "name": "Segretario Digitale — Arte e Mestiere",
+  "short_name": "Preventivi",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#eef3f7",
+  "theme_color": "#0f2a7d",
+  "lang": "it",
+  "icons": [{ "src": "/icons/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
