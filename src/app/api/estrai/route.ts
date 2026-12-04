@@ -17,6 +17,8 @@ const Draft = z.object({
   clientType: z.enum(CLIENT_TYPES).nullable(),
   subject: z.string().max(200),
   questions: z.array(z.string()).max(8),
+  discount: z.object({ kind: z.enum(['pct', 'eur']), value: z.number().min(0).max(1_000_000) }).nullable().optional(),
+  notes: z.string().max(2000).optional(),
   items: z.array(z.object({
     id: z.string(), catalogCode: z.string().nullable(), descr: z.string().max(2000), unit: z.enum(UNITS),
     qty: z.number().nullable(), priceCents: z.number().int().nullable(),

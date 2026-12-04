@@ -1,51 +1,75 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CatalogItem, ClientType, QuoteDraft, QuoteItem, Unit, VatRate } from '@/lib/domain/types';
-import { UNITS, VAT_RATES } from '@/lib/domain/types';
-import { totals, hardIssues, lineCalc } from '@/lib/domain/money';
+import type { CatalogItem, ClientType, CompanySettings, Discount, QuoteDraft, QuoteItem, QuoteStatus } from '@/lib/domain/types';
+import { DEFAULT_COMPANY } from '@/lib/domain/types';
+import { hardIssues, totalsWithDiscount } from '@/lib/domain/money';
 import { fmtEuro, fmtNum, parseNumber } from '@/lib/domain/numbers';
 import { breveOf } from '@/lib/domain/text';
-import { suggestCatalog, similarPrices, catalogScope } from '@/lib/domain/catalog';
+import { catalogScope } from '@/lib/domain/catalog';
 import { applyExtraction } from '@/lib/domain/merge';
 import { localExtract } from '@/lib/domain/local-extract';
 import { DEFAULT_VAT_RULE, vatFor, type VatRule } from '@/lib/domain/vat';
+import { newRecord, setStatus, verifyRecord, duplicate, clientsFrom, findClient, type QuoteRecord, type ClientCard } from '@/lib/domain/archive';
+import { applyCatalogEdits, type CatalogEdit } from '@/lib/domain/catalog-edit';
+import { buildBackup, verifyBackup, feedbackReport, type FeedbackEntry } from '@/lib/domain/backup';
 import { useRecorder } from '@/components/useRecorder';
 import { useDictation } from '@/components/useDictation';
 import { FeedbackDialog } from '@/components/FeedbackDialog';
 import { QuoteSheet, quoteText } from '@/components/QuoteSheet';
 import { InstallButton } from '@/components/InstallButton';
+import { ItemCard } from '@/components/ItemCard';
+import { ArchiveView, STATUS_LABEL } from '@/components/ArchiveView';
+import { CatalogView } from '@/components/CatalogView';
+import { SettingsView } from '@/components/SettingsView';
 import { load, save, remove, nextLocalNumber } from '@/lib/client/store';
 
-const EMPTY: QuoteDraft = { client: { nome: '', indirizzo: '', citta: '', telefono: '' }, clientType: null, subject: '', items: [], questions: [] };
+const EMPTY: QuoteDraft = { client: { nome: '', indirizzo: '', citta: '', telefono: '' }, clientType: null, subject: '', items: [], questions: [], discount: null, notes: '' };
 type Cfg = { mode: 'demo' | 'completa'; ai: boolean; version: string };
-type Saved = { draft: QuoteDraft; number: string | null; log: string[] };
-const today = () => new Date().toLocaleDateString('it-IT');
+type View = 'preventivo' | 'archivio' | 'listino' | 'impostazioni';
+const hasContent = (d: QuoteDraft) => d.items.length > 0 || !!d.client.nome.trim() || !!d.subject.trim();
+const download = (name: string, data: unknown) => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+const stamp = () => new Date().toISOString().slice(0, 10);
 
 /**
- * Schermata unica, pensata per Windows (Edge/Chrome installata come app) e utilizzabile anche da telefono.
- * Sinistra: detta o scrivi → dati cliente. Destra: voci da controllare → totale → anteprima/PDF.
- * Modalità demo: tutto nel browser, estrazione locale. Modalità completa: Gemini via /api/estrai (con login).
+ * App a schede: Preventivo (detta → controlla → PDF), Archivio (preventivi e clienti), Listino, Impostazioni.
+ * In prova tutto è salvato nel browser (src/lib/client/store); la logica è in src/lib/domain, pronta per Supabase.
  */
 export default function Home() {
   const [cfg, setCfg] = useState<Cfg | null>(null);
-  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [view, setView] = useState<View>('preventivo');
+  const [catalogBase, setCatalogBase] = useState<CatalogItem[]>([]);
+  const [edits, setEdits] = useState<Record<string, CatalogEdit>>({});
+  const [extra, setExtra] = useState<CatalogItem[]>([]);
   const [vatRule, setVatRule] = useState<VatRule>(DEFAULT_VAT_RULE);
+  const [company, setCompany] = useState<CompanySettings>(DEFAULT_COMPANY);
+  const [records, setRecords] = useState<QuoteRecord[]>([]);
+  const [currentId, setCurrentId] = useState<string | null>(null);
   const [draft, setDraftRaw] = useState<QuoteDraft>(EMPTY);
   const [history, setHistory] = useState<QuoteDraft[]>([]);
-  const [number, setNumber] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('');
+  const [status, setStatusMsg] = useState('');
   const [preview, setPreview] = useState(false);
   const [fbOpen, setFbOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [integrity, setIntegrity] = useState<boolean | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const proposed = useRef(new Set<string>()), corrected = useRef(new Set<string>()), fields = useRef(new Set<string>());
   const rec = useRecorder();
   const dict = useDictation();
   const demo = !cfg?.ai;
 
-  // ---- avvio: modalità, catalogo, bozza salvata ----
+  const catalog = useMemo(() => applyCatalogEdits(catalogBase, edits, extra, true), [catalogBase, edits, extra]);
+  const catalogAll = useMemo(() => applyCatalogEdits(catalogBase, edits, extra), [catalogBase, edits, extra]);
+  const current = records.find((r) => r.id === currentId) ?? null;
+  const readOnly = !!current && current.status !== 'bozza';
+  const clients = useMemo(() => clientsFrom(records.filter((r) => r.id !== currentId)), [records, currentId]);   // rubrica senza il preventivo aperto
+
+  // ---- avvio: modalità, catalogo, dati salvati (con migrazione dalla v0.2) ----
   useEffect(() => {
     (async () => {
       const c: Cfg = await fetch('/api/config').then((r) => r.json()).catch(() => ({ mode: 'demo', ai: false, version: '?' }));
@@ -53,30 +77,56 @@ export default function Home() {
       const r = await fetch('/api/catalogo');
       if (r.status === 401) { location.href = '/login'; return; }
       const j = await r.json().catch(() => ({ items: [] }));
-      // In prova le voci aggiunte dall'utente restano nel browser e si sommano al listino incluso
-      const extra = c.mode === 'demo' ? load<CatalogItem[]>('listino-extra', []) : [];
-      setCatalog([...(j.items ?? []), ...extra]);
+      setCatalogBase(j.items ?? []);
       if (j.settings?.iva) setVatRule({ ...DEFAULT_VAT_RULE, ...j.settings.iva });
     })();
-    const s = load<Saved | null>('bozza', null);
-    if (s?.draft) { setDraftRaw(s.draft); setNumber(s.number); setLog(s.log ?? []); }
+    setEdits(load('listino-modifiche', {})); setExtra(load('listino-extra', []));
+    setCompany({ ...DEFAULT_COMPANY, ...load<Partial<CompanySettings>>('impostazioni', {}) });
+    setVatRule((v) => ({ ...v, ...load<Partial<VatRule>>('iva', {}) }));
+    let rs = load<QuoteRecord[]>('archivio', []);
+    const old = load<{ draft: QuoteDraft; number: string | null } | null>('bozza', null);
+    if (old?.draft && hasContent(old.draft)) { rs = [newRecord(old.number ?? nextLocalNumber(), old.draft), ...rs]; save('corrente', rs[0]!.id); }
+    remove('bozza');
+    setRecords(rs);
+    const cur = rs.find((x) => x.id === load<string | null>('corrente', null));
+    if (cur) { setCurrentId(cur.id); setDraftRaw(cur.draft); }
+    setLoaded(true);
   }, []);
-  useEffect(() => { if (draft.items.length || draft.client.nome || log.length) save('bozza', { draft, number, log } satisfies Saved); }, [draft, number, log]);
+  useEffect(() => { if (loaded) save('archivio', records); }, [records, loaded]);
+  useEffect(() => { if (loaded) save('corrente', currentId); }, [currentId, loaded]);
+  useEffect(() => { let on = true; if (current?.hash) verifyRecord(current).then((ok) => on && setIntegrity(ok)); else setIntegrity(null); return () => { on = false; }; }, [current]);
 
-  /** Ogni modifica passa da qui: così "Annulla" funziona sempre. */
+  // ---- salvataggio automatico nell'archivio (solo le bozze cambiano) ----
+  useEffect(() => {
+    if (!loaded || !hasContent(draft)) return;
+    if (currentId) { setRecords((rs) => rs.map((r) => (r.id === currentId && r.status === 'bozza' && r.draft !== draft ? { ...r, draft, updatedAt: new Date().toISOString() } : r))); return; }
+    const r = newRecord(nextLocalNumber(), draft);
+    setRecords((rs) => [r, ...rs]); setCurrentId(r.id);
+  }, [draft, currentId, loaded]);
+
+  /** Ogni modifica alle voci passa da qui: così "Annulla" funziona sempre. */
   const setDraft = useCallback((next: QuoteDraft | ((d: QuoteDraft) => QuoteDraft)) => {
     setDraftRaw((d) => { const n = typeof next === 'function' ? next(d) : next; if (n !== d) setHistory((h) => [...h.slice(-29), d]); return n; });
   }, []);
-  const undo = useCallback(() => { setHistory((h) => { const p = h[h.length - 1]; if (p) setDraftRaw(p); return h.slice(0, -1); }); setStatus('Ultima modifica annullata.'); }, []);
+  const undo = useCallback(() => { setHistory((h) => { const p = h[h.length - 1]; if (p) setDraftRaw(p); return h.slice(0, -1); }); setStatusMsg('Ultima modifica annullata.'); }, []);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { const tag = (e.target as HTMLElement).tagName; if (e.ctrlKey && e.key === 'z' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) { e.preventDefault(); undo(); } };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   }, [undo]);
 
+  /** Rubrica: se il nome corrisponde a un cliente già usato, completa solo i campi vuoti (mai sovrascrivere). */
+  const fillFromRubrica = useCallback((d: QuoteDraft): QuoteDraft => {
+    const c = findClient(clients, d.client.nome); if (!c) return d;
+    const client = { ...d.client, indirizzo: d.client.indirizzo || c.indirizzo, citta: d.client.citta || c.citta, telefono: d.client.telefono || c.telefono };
+    const clientType = d.clientType ?? c.clientType;
+    const items = clientType && !d.clientType ? d.items.map((v) => ({ ...v, vatRate: vatFor(vatRule, clientType) })) : d.items;
+    return { ...d, client, clientType, items };
+  }, [clients, vatRule]);
+
   // ---- compilazione dalla dettatura ----
   async function compile(text: string, audio: Blob | null = null) {
-    if (!text.trim() && !audio) return;
-    setBusy(true); setStatus('Sto compilando i campi…');
+    if ((!text.trim() && !audio) || readOnly) return;
+    setBusy(true); setStatusMsg('Sto compilando i campi…');
     try {
       let r: { draft: QuoteDraft; added: number; changed: number; removed: number; notes: string[] }, heard = text;
       if (demo) r = applyExtraction(draft, localExtract(text, catalog, draft), catalog, vatRule);
@@ -86,21 +136,20 @@ export default function Home() {
         const res = await fetch('/api/estrai', { method: 'POST', body: fd });
         if (res.status === 401) { location.href = '/login'; return; }
         const j = await res.json();
-        if (!res.ok) { setStatus(j.error ?? 'Errore, riprova.'); return; }
+        if (!res.ok) { setStatusMsg(j.error ?? 'Errore, riprova.'); return; }
         r = j; heard = j.transcript || text;
       }
       r.draft.items.filter((v) => v.needsCheck).forEach((v) => proposed.current.add(v.id));
-      setDraft(r.draft);
+      setDraft(fillFromRubrica(r.draft));
       if (heard.trim()) setLog((l) => [...l, heard.trim()]);
       const parts = [r.added && `${r.added} voci proposte`, r.changed && `${r.changed} corrette`, r.removed && `${r.removed} tolte`].filter(Boolean);
-      setStatus(parts.length ? `Fatto: ${parts.join(', ')}.${r.notes.length ? ' ' + r.notes.join(', ') + '.' : ''}` : 'Non ho trovato lavorazioni nuove: prova a dire lavorazione e misura.');
-    } catch { setStatus('Connessione assente: riprova.'); } finally { setBusy(false); }
+      setStatusMsg(parts.length ? `Fatto: ${parts.join(', ')}.${r.notes.length ? ' ' + r.notes.join(', ') + '.' : ''}` : 'Non ho trovato lavorazioni nuove: prova a dire lavorazione e misura.');
+    } catch { setStatusMsg('Connessione assente: riprova.'); } finally { setBusy(false); }
   }
-
   async function onMic() {
     if (demo) {
-      if (!dict.supported) { setStatus('Dettatura non disponibile in questo browser: usa Edge o Chrome, oppure scrivi qui sotto.'); return; }
-      if (dict.listening) { const t = await dict.stop(); if (t) await compile(t); else setStatus('Non ho sentito nulla.'); }
+      if (!dict.supported) { setStatusMsg('Dettatura non disponibile in questo browser: usa Edge o Chrome, oppure scrivi qui sotto.'); return; }
+      if (dict.listening) { const t = await dict.stop(); if (t) await compile(t); else setStatusMsg('Non ho sentito nulla.'); }
       else dict.start();
     } else {
       if (rec.recording) { const blob = await rec.stop(); if (blob) await compile(typed, blob); setTyped(''); }
@@ -122,6 +171,11 @@ export default function Home() {
     fields.current.add('vat');
     setDraft((d) => ({ ...d, clientType: t, items: d.items.map((v) => ({ ...v, vatRate: vatFor(vatRule, t) })) }));
   }
+  function setClientField(k: 'nome' | 'indirizzo' | 'citta' | 'telefono', val: string) {
+    setDraftRaw((d) => { const n = { ...d, client: { ...d.client, [k]: val } }; return k === 'nome' ? fillFromRubrica(n) : n; });
+  }
+  const setDiscount = (dsc: Discount | null) => setDraft((d) => ({ ...d, discount: dsc }));
+
   /** "Salva nel listino": la prossima volta la stessa lavorazione esce con il suo prezzo. */
   async function addToCatalog(v: QuoteItem) {
     if (v.priceCents == null || !v.descr.trim()) return;
@@ -130,27 +184,76 @@ export default function Home() {
       const cat = [...(catalogScope(v.descr) ?? [])].find((c) => c !== 'noleggio' && c !== 'altro') ?? 'altro';
       item = { code: 'u' + Date.now().toString(36), category: cat, unit: v.unit, descrShort: breveOf(v.descr), descrLong: v.descr,
         priceCents: v.priceCents, minCents: v.priceCents, maxCents: v.priceCents, historyCount: 1 };
-      save('listino-extra', [...load<CatalogItem[]>('listino-extra', []), item]);
+      const next = [...extra, item]; setExtra(next); save('listino-extra', next);
     } else {
       const r = await fetch('/api/catalogo', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ descr: v.descr, unit: v.unit, priceCents: v.priceCents }) });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { setStatus(j.error ?? 'Non sono riuscito a salvare nel listino.'); return; }
-      item = j.item;
+      if (!r.ok) { setStatusMsg(j.error ?? 'Non sono riuscito a salvare nel listino.'); return; }
+      item = j.item; setCatalogBase((c) => [...c, item]);
     }
-    setCatalog((c) => [...c, item]);
     setDraft((d) => ({ ...d, items: d.items.map((x) => (x.id === v.id ? { ...x, catalogCode: item.code, priceSource: 'listino' } : x)) }));
-    setStatus(`«${item.descrShort}» aggiunta al listino a ${fmtEuro(item.priceCents)}/${item.unit}.`);
+    setStatusMsg(`«${item.descrShort}» aggiunta al listino a ${fmtEuro(item.priceCents)}/${item.unit}.`);
   }
 
-  function newQuote() {
-    if (draft.items.length && !confirm('Iniziare un nuovo preventivo? Quello attuale verrà chiuso.')) return;
-    setDraftRaw(EMPTY); setHistory([]); setNumber(null); setLog([]); setTyped(''); setStatus(''); remove('bozza');
-    proposed.current.clear(); corrected.current.clear(); fields.current.clear();
+  // ---- archivio ----
+  function resetSession() { setHistory([]); setLog([]); setTyped(''); setStatusMsg(''); proposed.current.clear(); corrected.current.clear(); fields.current.clear(); }
+  function newQuote(prefill?: Partial<QuoteDraft>) {
+    resetSession(); setCurrentId(null); setDraftRaw({ ...EMPTY, ...prefill }); setView('preventivo');
   }
+  function openRecord(id: string) {
+    const r = records.find((x) => x.id === id); if (!r) return;
+    resetSession(); setCurrentId(r.id); setDraftRaw(r.draft); setView('preventivo');
+  }
+  function duplicateRecord(id: string) {
+    const r = records.find((x) => x.id === id); if (!r) return;
+    const d = duplicate(r, nextLocalNumber());
+    setRecords((rs) => [d, ...rs]); resetSession(); setCurrentId(d.id); setDraftRaw(d.draft); setView('preventivo');
+    setStatusMsg(`Creata la bozza ${d.number} copiando ${r.number}.`);
+  }
+  function deleteRecord(id: string) {
+    setRecords((rs) => rs.filter((r) => r.id !== id || r.status !== 'bozza'));
+    if (id === currentId) { setCurrentId(null); setDraftRaw(EMPTY); }
+  }
+  async function changeStatus(s: QuoteStatus) {
+    if (!current) return;
+    const next = await setStatus({ ...current, draft }, s);
+    setRecords((rs) => rs.map((r) => (r.id === next.id ? next : r)));
+    if (s === 'inviato') { setStatusMsg(`${next.number} segnato come inviato: ora è protetto da modifiche (impronta SHA-256).`); setFbOpen(true); }
+  }
+
+  // ---- impostazioni, listino, dati ----
+  const saveCompany = (c: CompanySettings) => { setCompany(c); save('impostazioni', c); };
+  const saveVat = (v: VatRule) => { setVatRule(v); save('iva', v); };
+  const editCatalog = (code: string, e: CatalogEdit) => setEdits((m) => { const n = { ...m, [code]: { ...(m[code] ?? {}), ...e } }; save('listino-modifiche', n); return n; });
+  const resetCatalog = (code: string) => setEdits((m) => { const { [code]: _x, ...n } = m; save('listino-modifiche', n); return n; });
+  const updateCustom = (code: string, e: Partial<CatalogItem>) => setExtra((x) => { const n = x.map((c) => (c.code === code ? { ...c, ...e } : c)); save('listino-extra', n); return n; });
+  const deleteCustom = (code: string) => setExtra((x) => { const n = x.filter((c) => c.code !== code); save('listino-extra', n); return n; });
+  function allData() {
+    const out: Record<string, unknown> = {};
+    try { for (const k of Object.keys(localStorage)) if (k.startsWith('segdig.')) out[k.slice(7)] = JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { /* storage non disponibile */ }
+    return out;
+  }
+  async function backup() { download(`segretario-copia-${stamp()}.json`, await buildBackup(allData())); }
+  async function restore(f: File): Promise<string> {
+    let raw: unknown; try { raw = JSON.parse(await f.text()); } catch { return 'Il file non è leggibile.'; }
+    const v = await verifyBackup(raw); if (!v.ok) return v.error;
+    if (!confirm('Il ripristino sostituisce i dati attuali di questo computer con quelli della copia. Continuare?')) return 'Ripristino annullato.';
+    for (const k of Object.keys(allData())) remove(k);
+    for (const [k, val] of Object.entries(v.data)) save(k, val);
+    setTimeout(() => location.reload(), 600); return 'Copia verificata e ripristinata: ricarico l\'app…';
+  }
+  function sendFeedback() {
+    const rep = feedbackReport(load<FeedbackEntry[]>('feedback', []), cfg?.version ?? '?');
+    download(`valutazioni-${stamp()}.json`, rep);
+    const to = process.env.NEXT_PUBLIC_FEEDBACK_EMAIL ?? '';
+    const body = `Valutazioni del Segretario Digitale (v${rep.appVersion})\n\nPreventivi valutati: ${rep.preventivi}\nOttimo ${rep.voti.ottimo} · Discreto ${rep.voti.discreto} · Pessimo ${rep.voti.pessimo}\nMotivi: ${Object.entries(rep.motivi).map(([k, n]) => `${k} ${n}`).join(', ') || '—'}\nVoci corrette: ${rep.vociCorrettePct ?? '—'}%\n\nIl file con il dettaglio è nei Download: allegalo a questa email.`;
+    location.href = `mailto:${to}?subject=${encodeURIComponent('Valutazioni Segretario Digitale')}&body=${encodeURIComponent(body)}`;
+  }
+  function wipe() { for (const k of Object.keys(allData())) remove(k); location.reload(); }
 
   // ---- stato del preventivo ----
-  const t = totals(draft.items);
+  const t = totalsWithDiscount(draft.items, draft.discount);
   const issues = useMemo(() => draft.items.flatMap((v, i) => [
     ...hardIssues(v).map((m) => ({ id: v.id, n: i + 1, msg: m, hard: true })),
     ...(v.mergeParts ? [{ id: v.id, n: i + 1, msg: 'due voci uguali unite: scegli', hard: true }] : []),
@@ -158,31 +261,40 @@ export default function Home() {
   ]), [draft.items]);
   const ready = draft.items.length > 0 && issues.length === 0;
   const goTo = (id: string) => { const el = document.getElementById('voce-' + id); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); el?.querySelector<HTMLElement>('input,button')?.focus(); };
-  function openPreview() { if (!number) setNumber(nextLocalNumber()); setPreview(true); }
+  const docDate = current?.sentAt ? new Date(current.sentAt) : new Date();
   async function copyText() {
-    const n = number ?? nextLocalNumber(); if (!number) setNumber(n);
-    try { await navigator.clipboard.writeText(quoteText(draft, n, today())); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setStatus('Copia non riuscita: seleziona il testo a mano.'); }
+    try { await navigator.clipboard.writeText(quoteText(draft, current?.number ?? '', docDate, company)); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+    catch { setStatusMsg('Copia non riuscita: seleziona il testo a mano.'); }
   }
-  function printPdf() {
-    const after = () => { window.removeEventListener('afterprint', after); setPreview(false); setFbOpen(true); };
-    window.addEventListener('afterprint', after); window.print();
-  }
+  const companyIncomplete = !company.piva || !company.indirizzo;
 
   return (
     <>
       <div className="appbar no-print">
-        <span className={'badge ' + (demo ? 'demo' : 'live')} title={demo ? 'Nessun servizio collegato: tutto resta su questo computer' : 'Collegato a database e AI'}>
-          {cfg ? (demo ? 'Versione di prova · dati solo su questo PC' : 'Collegato') : '…'}
-        </span>
-        <span className="muted">v{cfg?.version ?? ''}</span>
+        <nav className="tabs" aria-label="Sezioni">
+          {([['preventivo', 'Preventivo'], ['archivio', `Archivio (${records.length})`], ['listino', 'Listino'], ['impostazioni', 'Impostazioni']] as const).map(([k, l]) => (
+            <button key={k} className={'tab' + (view === k ? ' on' : '')} aria-current={view === k ? 'page' : undefined} onClick={() => setView(k)}>{l}</button>
+          ))}
+        </nav>
         <span style={{ flex: 1 }} />
+        <span className={'badge ' + (demo ? 'demo' : 'live')} title={demo ? 'Nessun servizio collegato: tutto resta su questo computer' : 'Collegato a database e AI'}>
+          {cfg ? (demo ? 'Prova · dati su questo PC' : 'Collegato') : '…'}
+        </span>
+        <span className="muted small">v{cfg?.version ?? ''}</span>
         <InstallButton />
-        <button className="btn" onClick={newQuote}>+ Nuovo preventivo</button>
+        <button className="btn" onClick={() => newQuote()}>+ Nuovo preventivo</button>
       </div>
 
+      {view === 'archivio' && <ArchiveView records={records} currentId={currentId} onOpen={openRecord} onDuplicate={duplicateRecord} onDelete={deleteRecord}
+        onNewFor={(c: ClientCard) => newQuote({ client: { nome: c.nome, indirizzo: c.indirizzo, citta: c.citta, telefono: c.telefono }, clientType: c.clientType })} />}
+      {view === 'listino' && <CatalogView items={catalogAll} edits={edits} readOnly={!demo} onEdit={editCatalog} onReset={resetCatalog} onUpdateCustom={updateCustom} onDeleteCustom={deleteCustom} />}
+      {view === 'impostazioni' && <SettingsView company={company} vat={vatRule} demo={demo} feedbackCount={load<unknown[]>('feedback', []).length}
+        onCompany={saveCompany} onVat={saveVat} onBackup={backup} onRestore={restore} onFeedback={sendFeedback} onWipe={wipe} />}
+
+      {view === 'preventivo' && (
       <main className="layout no-print">
         {/* ------------ colonna sinistra: detta + cliente ------------ */}
-        <div className="col">
+        <fieldset className="col plain" disabled={readOnly}>
           <section className="card center" aria-labelledby="h-detta">
             <h1 id="h-detta" className="h">Detta il preventivo</h1>
             <button className={'mic' + (listening ? ' rec' : '')} onClick={onMic} disabled={busy || !cfg} aria-pressed={listening}
@@ -199,7 +311,7 @@ export default function Home() {
             </form>
           </section>
 
-          {draft.questions.length > 0 && (
+          {draft.questions.length > 0 && !readOnly && (
             <section className="card warn" aria-labelledby="h-q">
               <strong id="h-q">Mi mancano queste informazioni</strong>
               <ul>{draft.questions.map((q) => <li key={q}>{q}</li>)}</ul>
@@ -209,11 +321,12 @@ export default function Home() {
 
           <section className="card" aria-labelledby="h-cli">
             <h2 id="h-cli" className="h">Cliente</h2>
+            <datalist id="rubrica">{clients.map((c) => <option key={c.nome} value={c.nome}>{[c.citta, c.telefono].filter(Boolean).join(' · ')}</option>)}</datalist>
             <div className="grid2">
               {(['nome', 'indirizzo', 'citta', 'telefono'] as const).map((k) => (
                 <label key={k}>{{ nome: 'Nome', indirizzo: 'Indirizzo', citta: 'Città', telefono: 'Telefono' }[k]}
-                  <input value={draft.client[k]} inputMode={k === 'telefono' ? 'tel' : undefined}
-                    onChange={(e) => { const val = e.target.value; setDraftRaw((d) => ({ ...d, client: { ...d.client, [k]: val } })); }} />
+                  <input value={draft.client[k]} inputMode={k === 'telefono' ? 'tel' : undefined} list={k === 'nome' ? 'rubrica' : undefined} autoComplete="off"
+                    onChange={(e) => setClientField(k, e.target.value)} />
                 </label>
               ))}
               <label>Tipo cliente
@@ -224,7 +337,7 @@ export default function Home() {
               </label>
               <label>Oggetto<input value={draft.subject} onChange={(e) => { const val = e.target.value; setDraftRaw((d) => ({ ...d, subject: val })); }} placeholder="es. Tinteggiatura alloggio" /></label>
             </div>
-            <p className="muted small">L'IVA è una proposta: verifica sempre l'aliquota applicabile al lavoro.</p>
+            <p className="muted small">{clients.length ? 'Scrivendo il nome compaiono i clienti già usati: indirizzo e telefono si completano da soli. ' : ''}L'IVA è una proposta: verifica sempre l'aliquota applicabile.</p>
           </section>
 
           {log.length > 0 && (
@@ -232,10 +345,28 @@ export default function Home() {
               <ol className="small">{log.map((l, i) => <li key={i}>{l}</li>)}</ol>
             </details>
           )}
-        </div>
+        </fieldset>
 
-        {/* ------------ colonna destra: voci + totale ------------ */}
+        {/* ------------ colonna destra: documento, voci, totale ------------ */}
         <div className="col">
+          {current && (
+            <section className={'card docbar' + (readOnly ? ' locked' : '')}>
+              <div className="row between">
+                <div><b>Preventivo {current.number}</b> <span className={'st st-' + current.status}>{STATUS_LABEL[current.status]}</span>
+                  {integrity === true && <span className="muted small"> · 🔒 impronta verificata</span>}
+                  {integrity === false && <span className="err small"> · ⚠ contenuto diverso da quello inviato</span>}
+                </div>
+                <div className="row">
+                  {current.status === 'inviato' && <><button className="btn sm0" onClick={() => changeStatus('accettato')}>✓ Accettato</button>
+                    <button className="btn sm0" onClick={() => changeStatus('rifiutato')}>✗ Rifiutato</button></>}
+                  {readOnly && <button className="btn sm0" onClick={() => duplicateRecord(current.id)}>Nuova versione</button>}
+                </div>
+              </div>
+              {readOnly && <p className="muted small" style={{ margin: '6px 0 0' }}>Inviato il {new Date(current.sentAt ?? current.updatedAt).toLocaleDateString('it-IT')}: è in sola lettura. Per cambiarlo crea una nuova versione.</p>}
+            </section>
+          )}
+
+          <fieldset className="plain" disabled={readOnly}>
           <section className="card" aria-labelledby="h-voci">
             <div className="row between">
               <h2 id="h-voci" className="h">Voci {draft.items.length > 0 && <span className="muted">({draft.items.length})</span>}</h2>
@@ -248,35 +379,53 @@ export default function Home() {
             {draft.items.map((v, i) => <ItemCard key={v.id} v={v} i={i} catalog={catalog} edit={edit} remove={removeItem} addToCatalog={addToCatalog} />)}
             <button className="btn ghost" onClick={addEmpty}>+ Aggiungi voce a mano</button>
           </section>
+          </fieldset>
 
           <section className="card total" aria-labelledby="h-tot">
             <h2 id="h-tot" className="sr">Totale</h2>
-            <div className="row between"><span>Imponibile</span><span>{fmtEuro(t.subCents)}</span></div>
-            <div className="row between"><span>IVA</span><span>{fmtEuro(t.vatCents)}</span></div>
-            <div className="row between grand"><span>Totale</span><span>{fmtEuro(t.totalCents)}</span></div>
-            {issues.length > 0 && (
+            <fieldset className="plain" disabled={readOnly}>
+              <div className="row between"><span>Totale lavori</span><span>{fmtEuro(t.subCents)}</span></div>
+              <div className="row between discount">
+                <label className="inline">Sconto
+                  <input aria-label="Valore sconto" inputMode="decimal" key={'d' + (draft.discount?.value ?? '')} defaultValue={draft.discount?.value ? fmtNum(draft.discount.value) : ''} placeholder="0" style={{ width: 80 }}
+                    onBlur={(e) => { const n = parseNumber(e.target.value); setDiscount(n && n > 0 ? { kind: draft.discount?.kind ?? 'pct', value: n } : null); }} />
+                  <select aria-label="Tipo sconto" value={draft.discount?.kind ?? 'pct'} style={{ width: 64 }}
+                    onChange={(e) => setDiscount(draft.discount ? { ...draft.discount, kind: e.target.value as Discount['kind'] } : { kind: e.target.value as Discount['kind'], value: 0 })}>
+                    <option value="pct">%</option><option value="eur">€</option></select>
+                </label>
+                <span>{t.discountCents ? '− ' + fmtEuro(t.discountCents) : '—'}</span>
+              </div>
+              <div className="row between"><span>IVA</span><span>{fmtEuro(t.vatCents)}</span></div>
+              <div className="row between grand"><span>Totale</span><span>{fmtEuro(t.totalCents)}</span></div>
+              <label className="block">Note nel preventivo
+                <textarea rows={2} value={draft.notes ?? ''} placeholder="es. Esclusi ponteggi. Lavori eseguibili da marzo."
+                  onChange={(e) => { const val = e.target.value; setDraftRaw((d) => ({ ...d, notes: val })); }} /></label>
+            </fieldset>
+            {issues.length > 0 && !readOnly && (
               <div className="issues"><strong>Prima di generare:</strong>
                 <ul>{issues.map((x, k) => <li key={k}><button className={'link' + (x.hard ? ' hard' : '')} onClick={() => goTo(x.id)}>Voce {x.n}: {x.msg}</button></li>)}</ul>
               </div>
             )}
             <div className="row">
-              <button className="btn primary big" disabled={!ready} onClick={openPreview}>Anteprima e PDF</button>
+              <button className="btn primary big" disabled={!ready} onClick={() => setPreview(true)}>Anteprima e PDF</button>
               <button className="btn" disabled={!ready} onClick={copyText}>{copied ? 'Copiato ✓' : 'Copia testo'}</button>
             </div>
+            {companyIncomplete && ready && <p className="muted small">Mancano P.IVA o indirizzo dell'impresa nel PDF: <button className="link" onClick={() => setView('impostazioni')}>completa le Impostazioni</button>.</p>}
           </section>
         </div>
       </main>
+      )}
 
       {preview && (
         <div className="preview" role="dialog" aria-modal="true" aria-label="Anteprima preventivo">
           <div className="preview-bar no-print">
-            <b>Anteprima {number}</b><span style={{ flex: 1 }} />
-            <button className="btn primary" onClick={printPdf}>Stampa / Salva PDF</button>
+            <b>Anteprima {current?.number}</b><span style={{ flex: 1 }} />
+            <button className="btn primary" onClick={() => window.print()}>Stampa / Salva PDF</button>
             <button className="btn" onClick={copyText}>{copied ? 'Copiato ✓' : 'Copia testo'}</button>
-            <button className="btn" onClick={() => { setPreview(false); setFbOpen(true); }}>Fatto</button>
+            {current?.status === 'bozza' && <button className="btn" onClick={async () => { await changeStatus('inviato'); setPreview(false); }}>Segna come inviato</button>}
             <button className="btn" onClick={() => setPreview(false)} aria-label="Chiudi anteprima">×</button>
           </div>
-          <QuoteSheet draft={draft} number={number ?? ''} date={today()} />
+          <QuoteSheet draft={draft} number={current?.number ?? ''} date={docDate} company={company} hash={current?.hash} />
         </div>
       )}
 
@@ -284,82 +433,5 @@ export default function Home() {
         metrics={{ itemsProposed: proposed.current.size, itemsCorrected: corrected.current.size,
           fieldsCorrected: [...fields.current].filter((f): f is 'qty' | 'price' | 'descr' | 'unit' | 'vat' | 'removed' | 'added' => f !== 'none') }} />
     </>
-  );
-}
-
-function ItemCard({ v, i, catalog, edit, remove, addToCatalog }: { v: QuoteItem; i: number; catalog: CatalogItem[];
-  edit: (id: string, p: Partial<QuoteItem>, f: string) => void; remove: (id: string) => void; addToCatalog: (v: QuoteItem) => void }) {
-  const c = lineCalc(v);
-  const hard = hardIssues(v);
-  const sug = !v.catalogCode && v.descr.trim().length > 3 ? suggestCatalog(v.descr, catalog) : null;
-  const cat = v.catalogCode ? catalog.find((x) => x.code === v.catalogCode) : undefined;
-  const ref = !v.catalogCode && !sug && v.priceCents == null && v.descr.trim().length > 3 ? similarPrices(v.descr, v.unit, catalog) : null;
-  const outOfRange = cat && v.priceCents != null && cat.maxCents && (v.priceCents > cat.maxCents * 1.3 || v.priceCents < (cat.minCents ?? 0) * 0.7);
-  return (
-    <div id={'voce-' + v.id} className={'voce' + (v.needsCheck ? ' check' : '') + (hard.length || v.mergeParts ? ' bad' : '')}>
-      <div className="row between">
-        <strong>{i + 1}. {v.descr ? breveOf(v.descr) : 'Nuova voce'}</strong>
-        <div className="row">
-          {v.needsCheck && <span className="chip">Da confermare</span>}
-          {v.uncertainNumber && <span className="chip">Numero da verificare</span>}
-          {v.priceSource === 'dettato' && <span className="chip info">Prezzo detto a voce</span>}
-          {!v.catalogCode && <span className="chip info">Fuori listino</span>}
-          <button className="btn x" onClick={() => remove(v.id)} aria-label={`Elimina voce ${i + 1}`}>×</button>
-        </div>
-      </div>
-      {v.evidence && <p className="muted small">Dal dettato: «{v.evidence}»</p>}
-      {(!v.catalogCode || !v.descr) ? (
-        <label className="block">Descrizione<textarea rows={2} defaultValue={v.descr} onBlur={(e) => e.target.value !== v.descr && edit(v.id, { descr: e.target.value }, 'descr')} /></label>
-      ) : (
-        <details className="small"><summary>Testo completo nel preventivo</summary><p>{v.descr}</p></details>
-      )}
-      {v.mergeParts && (
-        <div className="merge" role="group" aria-label="Voci uguali">
-          <p className="small">{v.mergeNote}</p>
-          <div className="row">
-            <button className="btn" onClick={() => edit(v.id, { qty: v.mergeParts![0], mergeParts: undefined, mergeNote: undefined }, 'qty')}>Tieni {fmtNum(v.mergeParts[0])}</button>
-            <button className="btn" onClick={() => edit(v.id, { qty: v.mergeParts![1], mergeParts: undefined, mergeNote: undefined }, 'qty')}>Tieni {fmtNum(v.mergeParts[1])}</button>
-            <button className="btn primary" onClick={() => edit(v.id, { mergeParts: undefined, mergeNote: undefined }, 'none')}>Somma: {fmtNum(v.qty)}</button>
-          </div>
-        </div>
-      )}
-      {sug && (
-        <p className="small sug">Somiglia a una voce di listino: <b>{sug.descrShort}</b> ({fmtEuro(sug.priceCents)}/{sug.unit}){' '}
-          <button className="link" onClick={() => edit(v.id, { catalogCode: sug.code, descr: sug.descrLong, unit: sug.unit,
-            priceCents: v.priceSource === 'dettato' && v.priceCents != null ? v.priceCents : sug.priceCents, priceSource: v.priceSource === 'dettato' ? 'dettato' : 'listino' }, 'descr')}>Usa questa</button>
-        </p>
-      )}
-      {!v.catalogCode && !sug && v.priceCents == null && (
-        <div className="small ref">
-          <b>Questa lavorazione non è nel listino</b>, quindi il prezzo lo decidi tu.
-          {ref ? (<>
-            <div>Per riferimento, voci simili al {v.unit}: da {fmtEuro(ref.minCents)} a {fmtEuro(ref.maxCents)}.</div>
-            <div className="row" style={{ marginTop: 6 }}>
-              {ref.examples.map((c) => (
-                <button key={c.code} className="btn sm0" title={c.descrLong} onClick={() => edit(v.id, { priceCents: c.priceCents, priceSource: 'manuale' }, 'price')}>
-                  {breveOf(c.descrShort)} · {fmtEuro(c.priceCents)}
-                </button>
-              ))}
-            </div>
-          </>) : <div>Non ci sono voci simili al {v.unit}: scrivi il prezzo qui sotto.</div>}
-        </div>
-      )}
-      {!v.catalogCode && v.priceCents != null && v.descr.trim().length > 3 && (
-        <p className="small"><button className="link" onClick={() => addToCatalog(v)}>+ Salva nel listino a {fmtEuro(v.priceCents)}/{v.unit}</button>
-          <span className="muted"> — la prossima volta esce già con questo prezzo</span></p>
-      )}
-      <div className="row fields">
-        <label>Quantità<input key={'q' + v.qty} inputMode="decimal" defaultValue={fmtNum(v.qty)} className={v.qty == null ? 'missing' : ''}
-          onBlur={(e) => { const n = parseNumber(e.target.value); if (n !== v.qty) edit(v.id, { qty: n, uncertainNumber: false }, 'qty'); }} /></label>
-        <label>U.M.<select value={v.unit} onChange={(e) => edit(v.id, { unit: e.target.value as Unit }, 'unit')}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></label>
-        <label>Prezzo €<input key={'p' + v.priceCents} inputMode="decimal" defaultValue={v.priceCents == null ? '' : fmtNum(v.priceCents / 100)} className={v.priceCents == null ? 'missing' : ''}
-          onBlur={(e) => { const n = parseNumber(e.target.value); const cents = n == null ? null : Math.round(n * 100); if (cents !== v.priceCents) edit(v.id, { priceCents: cents, priceSource: 'manuale' }, 'price'); }} /></label>
-        <label>IVA<select value={v.vatRate} onChange={(e) => edit(v.id, { vatRate: Number(e.target.value) as VatRate }, 'vat')}>{VAT_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}</select></label>
-        <span className="amount">{c.ok ? fmtEuro(c.subCents) : '—'}</span>
-      </div>
-      {outOfRange && <p className="small warn-t">Prezzo insolito: nei preventivi passati andava da {fmtEuro(cat!.minCents ?? 0)} a {fmtEuro(cat!.maxCents!)}.</p>}
-      {hard.length > 0 && <p className="small err">{hard.join(', ')}</p>}
-      {v.needsCheck && !hard.length && !v.mergeParts && <button className="btn primary sm" onClick={() => edit(v.id, {}, 'none')}>✓ Conferma</button>}
-    </div>
   );
 }

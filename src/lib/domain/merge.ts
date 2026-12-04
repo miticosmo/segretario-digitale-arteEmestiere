@@ -65,7 +65,7 @@ export function applyExtraction(draft: QuoteDraft, ex: Extraction, catalogList: 
     const val = ex.cliente[k]; if (val && val.trim() && !client[k].trim()) client[k] = val.trim().slice(0, 120);
   });
   return {
-    draft: { client, clientType, subject: draft.subject || (ex.oggetto ?? '').slice(0, 200),
+    draft: { ...draft, client, clientType, subject: draft.subject || (ex.oggetto ?? '').slice(0, 200),
       items: dd.items, questions: [...new Set([...ex.domande.map((d) => d.trim()).filter(Boolean), ...autoQ])].slice(0, 6) },
     added, changed, removed, notes: dd.notes,
   };

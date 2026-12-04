@@ -64,3 +64,22 @@ dialog .big { flex: 1; padding: 16px 8px; font-size: 1.05rem }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact }
 }
 .ref { background: var(--infobg); border-radius: 8px; padding: 8px 10px; margin: 6px 0 } .btn.sm0 { padding: 4px 10px; font-size: .82rem; font-weight: 600 }
+/* ---- v0.3: schede, archivio, listino, impostazioni ---- */
+.tabs { display:flex; gap:4px; flex-wrap:wrap } .tab { border:0; background:none; font:inherit; font-weight:600; color:var(--muted); padding:8px 12px; border-radius:10px; cursor:pointer }
+.tab:hover { background:#e2e9f1 } .tab.on { background:var(--navy); color:#fff }
+.wide { max-width:1280px; margin:0 auto; padding:12px 20px 32px; display:flex; flex-direction:column; gap:16px } @media (max-width:900px) { .wide { padding:12px } }
+fieldset.plain { border:0; margin:0; padding:0; min-width:0 } fieldset.plain:disabled .card { background:#f7f9fb }
+fieldset.col.plain { display:flex; flex-direction:column; gap:16px }
+.tablewrap { overflow-x:auto } table.list { width:100%; border-collapse:collapse } table.list th { text-align:left; font-size:.8rem; color:var(--muted); font-weight:700; padding:6px 8px; border-bottom:2px solid var(--line) }
+table.list td { padding:8px; border-bottom:1px solid var(--line); vertical-align:top } table.list tr.current td { background:#eef4ff } .nowrap { white-space:nowrap }
+.chipbtn { padding:6px 12px; font-size:.85rem }
+.st { font-size:.75rem; font-weight:700; padding:2px 9px; border-radius:99px; white-space:nowrap } .st-bozza { background:#eceff3; color:#4a5566 } .st-inviato { background:var(--infobg); color:var(--info) }
+.st-accettato { background:#e2f5ea; color:var(--ok) } .st-rifiutato { background:#fde8ea; color:var(--red) }
+label.inline { flex-direction:row; align-items:center; gap:6px; font-weight:600 } label.inline input[type=checkbox] { width:auto }
+.lrow { display:flex; gap:12px; align-items:flex-start; padding:10px 0; border-bottom:1px solid var(--line) } .lrow.off { opacity:.55 }
+.lmain { flex:1; min-width:0 } .lmain > input { font-weight:600 } .lprice { width:110px } .lact { width:110px; display:flex; flex-direction:column; gap:4px; padding-top:22px }
+@media (max-width:600px) { .lrow { flex-wrap:wrap } .lprice, .lact { width:auto } .lact { padding-top:0; flex-direction:row } }
+.docbar { padding:10px 16px } .docbar.locked { border-color:var(--sky); background:var(--infobg) }
+.discount input, .discount select { padding:4px 8px } hr { border:0; border-top:1px solid var(--line); margin:14px 0 }
+.sheet-co { display:flex; gap:12px; align-items:flex-start } .sheet-co img { height:26mm } .sheet-co .small { font-size:8.5pt; line-height:1.4; padding-top:4px }
+.sheet-notes { margin-top:12px; border-left:3px solid var(--navy); padding:4px 10px; white-space:pre-line } .hash { margin-top:10px; font-family:ui-monospace,Consolas,monospace; font-size:7.5pt; color:#777 }

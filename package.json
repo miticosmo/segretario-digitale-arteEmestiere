@@ -1,6 +1,6 @@
 {
   "name": "segretario-digitale",
-  "version": "0.2.1-alpha",
+  "version": "0.3.0-alpha",
   "private": true,
   "description": "Segretario Digitale per preventivi edili a voce (Arte e Mestiere) — MitiCosmo",
   "scripts": {

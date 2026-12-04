@@ -1,21 +1,31 @@
-import type { QuoteDraft } from '@/lib/domain/types';
-import { lineCalc, totals } from '@/lib/domain/money';
+import type { CompanySettings, QuoteDraft } from '@/lib/domain/types';
+import { lineCalc, totalsWithDiscount } from '@/lib/domain/money';
 import { fmtEuro, fmtNum } from '@/lib/domain/numbers';
 
-/** Foglio del preventivo: stessa struttura dei modelli Excel (descrizione, U.M., quantità, prezzo, importo, IVA).
- *  Si stampa con "Salva come PDF" del browser; in modalità completa arriverà il PDF generato dal server. */
-export function QuoteSheet({ draft, number, date }: { draft: QuoteDraft; number: string; date: string }) {
-  const t = totals(draft.items);
-  const byVat = new Map<number, { sub: number; vat: number }>();
-  for (const v of draft.items) { const c = lineCalc(v); const g = byVat.get(v.vatRate) ?? { sub: 0, vat: 0 }; g.sub += c.subCents; g.vat += c.vatCents; byVat.set(v.vatRate, g); }
+const plusDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x.toLocaleDateString('it-IT'); };
+const discountLabel = (d: QuoteDraft['discount']) => (d && d.value > 0 ? (d.kind === 'pct' ? `Sconto ${fmtNum(d.value)}%` : 'Sconto') : '');
+
+/** Foglio del preventivo (A4): intestazione impresa, cliente, voci, sconto, IVA per aliquota, note, condizioni, impronta.
+ *  Si stampa con "Salva come PDF" del browser. */
+export function QuoteSheet({ draft, number, date, company, hash }: { draft: QuoteDraft; number: string; date: Date; company: CompanySettings; hash?: string }) {
+  const t = totalsWithDiscount(draft.items, draft.discount);
   const c = draft.client;
   return (
     <article className="sheet" aria-label={`Preventivo ${number}`}>
       <header className="sheet-head">
-        <img src="/icons/logo-full.svg" alt="Arte e Mestiere" />
+        <div className="sheet-co">
+          <img src="/icons/logo-full.svg" alt="" />
+          <div className="small">
+            <b>{company.ragioneSociale}</b>
+            {company.indirizzo && <div>{company.indirizzo}</div>}
+            {(company.telefono || company.email) && <div>{[company.telefono && `Tel. ${company.telefono}`, company.email].filter(Boolean).join(' · ')}</div>}
+            {company.piva && <div>P.IVA {company.piva}</div>}
+          </div>
+        </div>
         <div className="sheet-meta">
           <h2>PREVENTIVO</h2>
-          <div>N. <b>{number}</b></div><div>Data {date}</div>
+          <div>N. <b>{number}</b></div><div>Data {date.toLocaleDateString('it-IT')}</div>
+          {company.validitaGiorni > 0 && <div className="small">Valido fino al {plusDays(date, company.validitaGiorni)}</div>}
         </div>
       </header>
       <section className="sheet-client">
@@ -35,23 +45,34 @@ export function QuoteSheet({ draft, number, date }: { draft: QuoteDraft; number:
       </table>
       <table className="sheet-tot">
         <tbody>
-          <tr><td>Imponibile</td><td className="r">{fmtEuro(t.subCents)}</td></tr>
-          {[...byVat.entries()].map(([r, g]) => <tr key={r}><td>IVA {r}% su {fmtEuro(g.sub)}</td><td className="r">{fmtEuro(g.vat)}</td></tr>)}
+          <tr><td>Totale lavori</td><td className="r">{fmtEuro(t.subCents)}</td></tr>
+          {t.discountCents > 0 && <><tr><td>{discountLabel(draft.discount)}</td><td className="r">− {fmtEuro(t.discountCents)}</td></tr>
+            <tr><td>Imponibile</td><td className="r">{fmtEuro(t.baseCents)}</td></tr></>}
+          {t.byVat.map((g) => <tr key={g.rate}><td>IVA {g.rate}% su {fmtEuro(g.baseCents)}</td><td className="r">{fmtEuro(g.vatCents)}</td></tr>)}
           <tr className="grand"><td>TOTALE</td><td className="r">{fmtEuro(t.totalCents)}</td></tr>
         </tbody>
       </table>
+      {draft.notes?.trim() && <section className="sheet-notes"><b>Note</b><div>{draft.notes}</div></section>}
       <footer className="sheet-foot">
-        Prezzi validi 30 giorni dalla data del preventivo. Eventuali lavorazioni non indicate saranno quotate a parte.
-        <div className="sign"><span>Per accettazione</span><span>Arte e Mestiere</span></div>
+        {company.condizioni && <div>{company.condizioni}</div>}
+        {company.iban && <div>Pagamento con bonifico — IBAN <b>{company.iban}</b>{company.ragioneSociale ? ` intestato a ${company.ragioneSociale}` : ''}</div>}
+        <div className="sign"><span>Per accettazione (data e firma)</span><span>{company.ragioneSociale}</span></div>
+        {hash && <div className="hash">Impronta SHA-256 del documento: {hash.slice(0, 16)}…{hash.slice(-8)}</div>}
       </footer>
     </article>
   );
 }
 
 /** Testo semplice da incollare in WhatsApp o email. */
-export function quoteText(draft: QuoteDraft, number: string, date: string): string {
-  const t = totals(draft.items);
+export function quoteText(draft: QuoteDraft, number: string, date: Date, company: CompanySettings): string {
+  const t = totalsWithDiscount(draft.items, draft.discount);
   const rows = draft.items.map((v, i) => { const l = lineCalc(v); return `${i + 1}. ${v.descr.split(/[.;]/)[0]} — ${fmtNum(v.qty)} ${v.unit} × ${v.priceCents == null ? '?' : fmtEuro(v.priceCents)} = ${l.ok ? fmtEuro(l.subCents) : '?'}`; });
-  return [`Preventivo ${number} del ${date} — Arte e Mestiere`, draft.client.nome && `Cliente: ${draft.client.nome}`, '', ...rows, '',
-    `Imponibile ${fmtEuro(t.subCents)} · IVA ${fmtEuro(t.vatCents)} · Totale ${fmtEuro(t.totalCents)}`].filter((x) => x !== '' || true).join('\n').replace(/\n{3,}/g, '\n\n');
+  return [
+    `Preventivo ${number} del ${date.toLocaleDateString('it-IT')} — ${company.ragioneSociale}`,
+    draft.client.nome ? `Cliente: ${draft.client.nome}` : '', draft.subject ? `Oggetto: ${draft.subject}` : '', '',
+    ...rows, '',
+    t.discountCents ? `Totale lavori ${fmtEuro(t.subCents)} · ${discountLabel(draft.discount)} −${fmtEuro(t.discountCents)}` : '',
+    `Imponibile ${fmtEuro(t.baseCents)} · IVA ${fmtEuro(t.vatCents)} · Totale ${fmtEuro(t.totalCents)}`,
+    draft.notes?.trim() ? `\nNote: ${draft.notes.trim()}` : '',
+  ].filter((x, i, a) => x !== '' || (a[i - 1] ?? '') !== '').join('\n').trim();
 }

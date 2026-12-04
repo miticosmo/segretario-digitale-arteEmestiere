@@ -2,7 +2,7 @@
 
 App web installabile (PWA) per creare preventivi edili **a voce**: il dipendente detta cliente, lavorazioni e misure; l'AI compila i campi dal catalogo; lui controlla, genera il PDF e lo invia su WhatsApp. Progetto MitiCosmo, pensato per essere riusato con altri artigiani cambiando solo catalogo e configurazione.
 
-## Stato — v0.2.0-alpha (Windows)
+## Stato — v0.3.0-alpha (Windows)
 
 **Due modalità, decise in automatico dalle variabili d'ambiente** (`/api/config`):
 
@@ -22,8 +22,14 @@ App web installabile (PWA) per creare preventivi edili **a voce**: il dipendente
 | Anteprima foglio A4 con logo → Stampa / Salva PDF, copia testo | ✅ |
 | Feedback Ottimo/Discreto/Pessimo (in prova resta nel browser) | ✅ |
 | Voci fuori listino: prezzi di riferimento e «Salva nel listino» | ✅ |
-| Logica di dominio + estrattore locale | ✅ 41 test vitest |
-| E2E (desktop 1366×768 e telefono) | ✅ 37 controlli Playwright |
+| **v0.3** Archivio preventivi con stati (bozza/inviato/accettato/rifiutato), ricerca, Duplica / Nuova versione | ✅ |
+| **v0.3** Preventivo inviato in sola lettura con impronta SHA-256 verificata all'apertura e stampata nel PDF | ✅ |
+| **v0.3** Rubrica clienti dall'archivio con completamento automatico | ✅ |
+| **v0.3** Listino modificabile (prezzi, testi, voci nascoste, voci aggiunte) | ✅ |
+| **v0.3** Sconto % o € (ripartito per aliquota IVA) e note nel preventivo | ✅ |
+| **v0.3** Impostazioni: dati impresa e IBAN nel PDF, regola IVA, copia di sicurezza con impronta, invio valutazioni | ✅ |
+| Logica di dominio + estrattore locale | ✅ 51 test vitest |
+| E2E (desktop 1366×768 e telefono) | ✅ 58 controlli Playwright |
 | Database con RLS, endpoint Gemini, `/admin` | ✅ scritti, da provare con chiavi reali |
 | PDF generato dal server e invio WhatsApp | ⏳ beta |
 
