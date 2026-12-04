@@ -1,0 +1,14 @@
+# Netlify riconosce Next.js e installa da solo il runtime ufficiale.
+# Senza variabili d'ambiente l'app parte in "versione di prova" (nessun servizio a pagamento).
+[build]
+  command = "npm run build"
+
+[build.environment]
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"
+
+# Il service worker non deve restare in cache, altrimenti gli aggiornamenti arrivano in ritardo
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
