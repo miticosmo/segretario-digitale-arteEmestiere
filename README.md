@@ -21,8 +21,9 @@ App web installabile (PWA) per creare preventivi edili **a voce**: il dipendente
 | Conferma / conferma tutte, Annulla (Ctrl+Z), scelta doppioni, suggerimento di listino, avvisi cliccabili, prezzo fuori range | ✅ |
 | Anteprima foglio A4 con logo → Stampa / Salva PDF, copia testo | ✅ |
 | Feedback Ottimo/Discreto/Pessimo (in prova resta nel browser) | ✅ |
-| Logica di dominio + estrattore locale | ✅ 39 test vitest |
-| E2E (desktop 1366×768 e telefono) | ✅ 32 controlli Playwright |
+| Voci fuori listino: prezzi di riferimento e «Salva nel listino» | ✅ |
+| Logica di dominio + estrattore locale | ✅ 41 test vitest |
+| E2E (desktop 1366×768 e telefono) | ✅ 37 controlli Playwright |
 | Database con RLS, endpoint Gemini, `/admin` | ✅ scritti, da provare con chiavi reali |
 | PDF generato dal server e invio WhatsApp | ⏳ beta |
 

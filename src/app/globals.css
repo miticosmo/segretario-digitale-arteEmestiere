@@ -63,3 +63,4 @@ dialog .big { flex: 1; padding: 16px 8px; font-size: 1.05rem }
   .preview { position: static; background: #fff; padding: 0; overflow: visible } .sheet { box-shadow: none; margin: 0; width: auto; min-height: 0 }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact }
 }
+.ref { background: var(--infobg); border-radius: 8px; padding: 8px 10px; margin: 6px 0 } .btn.sm0 { padding: 4px 10px; font-size: .82rem; font-weight: 600 }

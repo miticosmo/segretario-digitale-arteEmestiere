@@ -5,7 +5,7 @@ import { UNITS, VAT_RATES } from '@/lib/domain/types';
 import { totals, hardIssues, lineCalc } from '@/lib/domain/money';
 import { fmtEuro, fmtNum, parseNumber } from '@/lib/domain/numbers';
 import { breveOf } from '@/lib/domain/text';
-import { suggestCatalog } from '@/lib/domain/catalog';
+import { suggestCatalog, similarPrices, catalogScope } from '@/lib/domain/catalog';
 import { applyExtraction } from '@/lib/domain/merge';
 import { localExtract } from '@/lib/domain/local-extract';
 import { DEFAULT_VAT_RULE, vatFor, type VatRule } from '@/lib/domain/vat';
@@ -53,7 +53,9 @@ export default function Home() {
       const r = await fetch('/api/catalogo');
       if (r.status === 401) { location.href = '/login'; return; }
       const j = await r.json().catch(() => ({ items: [] }));
-      setCatalog(j.items ?? []);
+      // In prova le voci aggiunte dall'utente restano nel browser e si sommano al listino incluso
+      const extra = c.mode === 'demo' ? load<CatalogItem[]>('listino-extra', []) : [];
+      setCatalog([...(j.items ?? []), ...extra]);
       if (j.settings?.iva) setVatRule({ ...DEFAULT_VAT_RULE, ...j.settings.iva });
     })();
     const s = load<Saved | null>('bozza', null);
@@ -120,6 +122,27 @@ export default function Home() {
     fields.current.add('vat');
     setDraft((d) => ({ ...d, clientType: t, items: d.items.map((v) => ({ ...v, vatRate: vatFor(vatRule, t) })) }));
   }
+  /** "Salva nel listino": la prossima volta la stessa lavorazione esce con il suo prezzo. */
+  async function addToCatalog(v: QuoteItem) {
+    if (v.priceCents == null || !v.descr.trim()) return;
+    let item: CatalogItem;
+    if (demo) {
+      const cat = [...(catalogScope(v.descr) ?? [])].find((c) => c !== 'noleggio' && c !== 'altro') ?? 'altro';
+      item = { code: 'u' + Date.now().toString(36), category: cat, unit: v.unit, descrShort: breveOf(v.descr), descrLong: v.descr,
+        priceCents: v.priceCents, minCents: v.priceCents, maxCents: v.priceCents, historyCount: 1 };
+      save('listino-extra', [...load<CatalogItem[]>('listino-extra', []), item]);
+    } else {
+      const r = await fetch('/api/catalogo', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ descr: v.descr, unit: v.unit, priceCents: v.priceCents }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setStatus(j.error ?? 'Non sono riuscito a salvare nel listino.'); return; }
+      item = j.item;
+    }
+    setCatalog((c) => [...c, item]);
+    setDraft((d) => ({ ...d, items: d.items.map((x) => (x.id === v.id ? { ...x, catalogCode: item.code, priceSource: 'listino' } : x)) }));
+    setStatus(`«${item.descrShort}» aggiunta al listino a ${fmtEuro(item.priceCents)}/${item.unit}.`);
+  }
+
   function newQuote() {
     if (draft.items.length && !confirm('Iniziare un nuovo preventivo? Quello attuale verrà chiuso.')) return;
     setDraftRaw(EMPTY); setHistory([]); setNumber(null); setLog([]); setTyped(''); setStatus(''); remove('bozza');
@@ -222,7 +245,7 @@ export default function Home() {
               </div>
             </div>
             {draft.items.length === 0 && <p className="muted empty">Le voci compaiono qui mentre detti. Esempio: «Signora Bianchi, via Roma 12, Alba. Tinteggiatura alloggio 180 metri quadri. Verniciatura ringhiere 25 metri quadri a 35 euro.»</p>}
-            {draft.items.map((v, i) => <ItemCard key={v.id} v={v} i={i} catalog={catalog} edit={edit} remove={removeItem} />)}
+            {draft.items.map((v, i) => <ItemCard key={v.id} v={v} i={i} catalog={catalog} edit={edit} remove={removeItem} addToCatalog={addToCatalog} />)}
             <button className="btn ghost" onClick={addEmpty}>+ Aggiungi voce a mano</button>
           </section>
 
@@ -264,12 +287,13 @@ export default function Home() {
   );
 }
 
-function ItemCard({ v, i, catalog, edit, remove }: { v: QuoteItem; i: number; catalog: CatalogItem[];
-  edit: (id: string, p: Partial<QuoteItem>, f: string) => void; remove: (id: string) => void }) {
+function ItemCard({ v, i, catalog, edit, remove, addToCatalog }: { v: QuoteItem; i: number; catalog: CatalogItem[];
+  edit: (id: string, p: Partial<QuoteItem>, f: string) => void; remove: (id: string) => void; addToCatalog: (v: QuoteItem) => void }) {
   const c = lineCalc(v);
   const hard = hardIssues(v);
   const sug = !v.catalogCode && v.descr.trim().length > 3 ? suggestCatalog(v.descr, catalog) : null;
   const cat = v.catalogCode ? catalog.find((x) => x.code === v.catalogCode) : undefined;
+  const ref = !v.catalogCode && !sug && v.priceCents == null && v.descr.trim().length > 3 ? similarPrices(v.descr, v.unit, catalog) : null;
   const outOfRange = cat && v.priceCents != null && cat.maxCents && (v.priceCents > cat.maxCents * 1.3 || v.priceCents < (cat.minCents ?? 0) * 0.7);
   return (
     <div id={'voce-' + v.id} className={'voce' + (v.needsCheck ? ' check' : '') + (hard.length || v.mergeParts ? ' bad' : '')}>
@@ -304,6 +328,25 @@ function ItemCard({ v, i, catalog, edit, remove }: { v: QuoteItem; i: number; ca
           <button className="link" onClick={() => edit(v.id, { catalogCode: sug.code, descr: sug.descrLong, unit: sug.unit,
             priceCents: v.priceSource === 'dettato' && v.priceCents != null ? v.priceCents : sug.priceCents, priceSource: v.priceSource === 'dettato' ? 'dettato' : 'listino' }, 'descr')}>Usa questa</button>
         </p>
+      )}
+      {!v.catalogCode && !sug && v.priceCents == null && (
+        <div className="small ref">
+          <b>Questa lavorazione non è nel listino</b>, quindi il prezzo lo decidi tu.
+          {ref ? (<>
+            <div>Per riferimento, voci simili al {v.unit}: da {fmtEuro(ref.minCents)} a {fmtEuro(ref.maxCents)}.</div>
+            <div className="row" style={{ marginTop: 6 }}>
+              {ref.examples.map((c) => (
+                <button key={c.code} className="btn sm0" title={c.descrLong} onClick={() => edit(v.id, { priceCents: c.priceCents, priceSource: 'manuale' }, 'price')}>
+                  {breveOf(c.descrShort)} · {fmtEuro(c.priceCents)}
+                </button>
+              ))}
+            </div>
+          </>) : <div>Non ci sono voci simili al {v.unit}: scrivi il prezzo qui sotto.</div>}
+        </div>
+      )}
+      {!v.catalogCode && v.priceCents != null && v.descr.trim().length > 3 && (
+        <p className="small"><button className="link" onClick={() => addToCatalog(v)}>+ Salva nel listino a {fmtEuro(v.priceCents)}/{v.unit}</button>
+          <span className="muted"> — la prossima volta esce già con questo prezzo</span></p>
       )}
       <div className="row fields">
         <label>Quantità<input key={'q' + v.qty} inputMode="decimal" defaultValue={fmtNum(v.qty)} className={v.qty == null ? 'missing' : ''}

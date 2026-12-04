@@ -58,3 +58,16 @@ describe('estrazione locale', () => {
     expect(localExtract('Buongiorno, oggi piove e domani vediamo.', CATALOG, EMPTY).voci).toHaveLength(0);
   });
 });
+
+import { similarPrices } from '@/lib/domain/catalog';
+describe('voci fuori listino', () => {
+  it('propone prezzi di riferimento dalla stessa lavorazione e unità', () => {
+    const s = similarPrices('Tinteggiatura vano scale', 'Mq', CATALOG)!;
+    expect(s.examples.length).toBeGreaterThan(0);
+    expect(s.examples.every((c) => c.unit === 'Mq')).toBe(true);
+    expect(s.minCents).toBeLessThanOrEqual(s.medianCents); expect(s.medianCents).toBeLessThanOrEqual(s.maxCents);
+  });
+  it('nessun riferimento se la lavorazione non esiste', () => {
+    expect(similarPrices('Pulizia finale', 'A corpo', CATALOG)).toBeNull();
+  });
+});
