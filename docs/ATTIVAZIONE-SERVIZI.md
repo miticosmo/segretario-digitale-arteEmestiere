@@ -59,7 +59,7 @@ Suggerimenti per il cliente
 1. [supabase.com](https://supabase.com) → *New project*. Nome `segretario-digitale`, regione **Central EU (Frankfurt)**, password robusta salvata nel gestore password.
 2. *Authentication* → *Providers* → *Email*: attivo, con magic link. *Authentication* → *Sign In / Up*: **disattiva** le iscrizioni libere (gli utenti li inviti tu).
 3. *Authentication* → *URL Configuration*: *Site URL* = il link Netlify.
-4. Applica lo schema: *SQL Editor* → incolla `supabase/migrations/0001_init.sql` → *Run* (oppure `npx supabase db push`).
+4. Applica lo schema **in ordine**: *SQL Editor* → incolla `supabase/migrations/0001_init.sql` → *Run*, poi `0002_pre_beta.sql` → *Run* (oppure `npx supabase db push`, che le applica entrambe). La 0002 rende immutabili i preventivi inviati, protegge il registro delle estrazioni e crea il contatore per il tetto di spesa: senza, la dettatura AI risponde «Servizio momentaneamente non disponibile».
 5. Crea l'azienda e invita l'utente:
    ```sql
    insert into organizations(name) values ('Arte e Mestiere') returning id;  -- annota l'id
@@ -95,6 +95,7 @@ Su Netlify → *Site configuration* → *Environment variables*:
 | `NEXT_PUBLIC_SUPABASE_URL` | Project URL | pubblica |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon public key | pubblica, protetta dalle regole RLS |
 | `GEMINI_API_KEY` | chiave Gemini | **segreta**, solo lato server |
+| `AI_DAILY_LIMIT_ORG` / `AI_DAILY_LIMIT_USER` | es. `300` / `150` | facoltative: dettature massime in 24 ore |
 | `GEMINI_MODEL` | lascia vuoto (default `gemini-flash-latest`) | facoltativa |
 
 *Deploys* → *Trigger deploy*. Poi:
@@ -110,6 +111,9 @@ Su Netlify → *Site configuration* → *Environment variables*:
 | Login: il link non arriva | utente non invitato o iscrizioni disattivate senza invito |
 | «non autenticato» dopo il login | `Site URL` di Supabase diverso dal link Netlify |
 | Errore 502 su `/api/estrai` | chiave Gemini errata, fatturazione non attiva o budget esaurito |
+| «Servizio momentaneamente non disponibile» (503) | migrazione `0002_pre_beta.sql` non applicata, oppure il registro non si scrive |
+| «Limite giornaliero di dettature raggiunto» (429) | tetto `AI_DAILY_LIMIT_*` raggiunto: è voluto, si alza dalle variabili |
+| «Registrazione troppo lunga» (413) | audio oltre 4 MB: il registratore si ferma da solo a 10 minuti |
 
 ---
 

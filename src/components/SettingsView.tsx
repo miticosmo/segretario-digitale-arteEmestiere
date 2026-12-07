@@ -53,7 +53,7 @@ export function SettingsView({ company, vat, demo, feedbackCount, onCompany, onV
           <button className="btn" onClick={() => file.current?.click()}>⬆ Ripristina da copia</button>
           <input ref={file} type="file" accept="application/json,.json" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (f) setMsg(await onRestore(f)); e.target.value = ''; }} />
         </div>
-        <p className="muted small">La copia contiene un'impronta SHA-256: un file modificato o danneggiato viene rifiutato.</p>
+        <p className="muted small">La copia contiene un codice di controllo SHA-256: al ripristino un file danneggiato o modificato per errore viene rifiutato. Conservala in un posto sicuro (chiavetta o cloud personale): il codice non protegge da chi la altera di proposito.</p>
         {msg && <p role="status" className="small"><b>{msg}</b></p>}
         <hr />
         <div className="row between">

@@ -46,7 +46,7 @@ export function ArchiveView({ records, currentId, onOpen, onDuplicate, onDelete,
                     <td>{s.cliente}<div className="muted small">{r.draft.client.citta}</div></td>
                     <td className="small">{r.draft.subject || `${s.voci} ${s.voci === 1 ? 'voce' : 'voci'}`}</td>
                     <td className="small">{day(r.updatedAt)}</td>
-                    <td><span className={'st st-' + r.status}>{STATUS_LABEL[r.status]}</span>{r.hash && <span title="Impronta SHA-256 registrata all'invio" className="muted small"> 🔒</span>}</td>
+                    <td><span className={'st st-' + r.status}>{STATUS_LABEL[r.status]}</span>{r.hash && <span title="Inviato: in sola lettura, con codice di controllo" className="muted small"> 🔒</span>}</td>
                     <td className="r">{fmtEuro(s.totaleCents)}</td>
                     <td className="r nowrap">
                       <button className="btn sm0" onClick={() => onOpen(r.id)}>Apri</button>{' '}

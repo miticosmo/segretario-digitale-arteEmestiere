@@ -25,6 +25,7 @@ Lingua: interfaccia, commenti e messaggi di commit in **italiano**.
   ```bash
   npm run typecheck && npm test && npm run build
   ```
+- Modifiche a `supabase/migrations/`: nuova migrazione numerata (mai modificare una già applicata) e `npm run test:db` deve passare.
 - Modifiche alla logica di dominio (`src/lib/domain/`, `src/lib/ai/`) = test nuovi o aggiornati in `tests/`.
 - Modifiche al prompt di estrazione: aggiornare `PROMPT_VERSION` in `src/lib/ai/prompt.ts`.
 - Commit piccoli e descrittivi in italiano (es. `fix: misura a lettere "trentuno" non riconosciuta`).

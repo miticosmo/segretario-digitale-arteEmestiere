@@ -5,7 +5,7 @@ import { fmtEuro, fmtNum } from '@/lib/domain/numbers';
 const plusDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x.toLocaleDateString('it-IT'); };
 const discountLabel = (d: QuoteDraft['discount']) => (d && d.value > 0 ? (d.kind === 'pct' ? `Sconto ${fmtNum(d.value)}%` : 'Sconto') : '');
 
-/** Foglio del preventivo (A4): intestazione impresa, cliente, voci, sconto, IVA per aliquota, note, condizioni, impronta.
+/** Foglio del preventivo (A4): intestazione impresa, cliente, voci, sconto, IVA per aliquota, note, condizioni, codice di controllo.
  *  Si stampa con "Salva come PDF" del browser. */
 export function QuoteSheet({ draft, number, date, company, hash }: { draft: QuoteDraft; number: string; date: Date; company: CompanySettings; hash?: string }) {
   const t = totalsWithDiscount(draft.items, draft.discount);
@@ -57,7 +57,7 @@ export function QuoteSheet({ draft, number, date, company, hash }: { draft: Quot
         {company.condizioni && <div>{company.condizioni}</div>}
         {company.iban && <div>Pagamento con bonifico — IBAN <b>{company.iban}</b>{company.ragioneSociale ? ` intestato a ${company.ragioneSociale}` : ''}</div>}
         <div className="sign"><span>Per accettazione (data e firma)</span><span>{company.ragioneSociale}</span></div>
-        {hash && <div className="hash">Impronta SHA-256 del documento: {hash.slice(0, 16)}…{hash.slice(-8)}</div>}
+        {hash && <div className="hash">Codice di controllo SHA-256: {hash.slice(0, 16)}…{hash.slice(-8)} · serve a verificare che il documento corrisponda alla copia archiviata dall'impresa</div>}
       </footer>
     </article>
   );

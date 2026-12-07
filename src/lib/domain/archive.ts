@@ -23,7 +23,9 @@ export function newRecord(number: string, draft: QuoteDraft): QuoteRecord {
   const t = now(); return { id: newId(), number, status: 'bozza', createdAt: t, updatedAt: t, draft };
 }
 
-/** Contenuto che l'impronta protegge: numero, cliente, voci, sconto, note (non lo stato né le date di modifica). */
+/** Contenuto su cui si calcola il codice di controllo: numero, cliente, voci, sconto, note (non stato né date).
+ *  LIMITE: impronta senza chiave, salvata accanto ai dati. Rileva modifiche accidentali o ingenue, non una manomissione
+ *  deliberata (chi altera i dati può ricalcolarla). La garanzia vera arriva con il registro lato server (revisione, punto 5). */
 const signed = (r: QuoteRecord) => canonical({ number: r.number, client: r.draft.client, clientType: r.draft.clientType, subject: r.draft.subject,
   items: r.draft.items.map(({ id, catalogCode, descr, unit, qty, priceCents, vatRate }) => ({ id, catalogCode, descr, unit, qty, priceCents, vatRate })),
   discount: r.draft.discount ?? null, notes: r.draft.notes ?? '' });

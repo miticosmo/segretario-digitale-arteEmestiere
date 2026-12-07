@@ -4,7 +4,9 @@ export const BACKUP_APP = 'segretario-digitale';
 export const BACKUP_SCHEMA = 1;
 export interface Backup { app: string; schemaVersion: number; exportedAt: string; data: Record<string, unknown>; sha256: string }
 
-/** Copia di sicurezza con impronta: al ripristino si rifiuta un file alterato o di un'altra app. */
+/** Copia di sicurezza con codice di controllo: al ripristino rifiuta un file danneggiato, troncato, modificato a mano
+ *  o di un'altra app. LIMITE: l'impronta non ha chiave, quindi chi altera il file di proposito può ricalcolarla.
+ *  Non è una prova di integrità contro la manomissione: per quella serve la versione lato server (registro e firma). */
 export async function buildBackup(data: Record<string, unknown>, exportedAt = new Date().toISOString()): Promise<Backup> {
   return { app: BACKUP_APP, schemaVersion: BACKUP_SCHEMA, exportedAt, data, sha256: await sha256(canonical({ exportedAt, data })) };
 }

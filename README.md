@@ -2,7 +2,7 @@
 
 App web installabile (PWA) per creare preventivi edili **a voce**: il dipendente detta cliente, lavorazioni e misure; l'AI compila i campi dal catalogo; lui controlla, genera il PDF e lo invia su WhatsApp. Progetto MitiCosmo, pensato per essere riusato con altri artigiani cambiando solo catalogo e configurazione.
 
-## Stato — v0.3.0-alpha (Windows)
+## Stato — v0.3.1-alpha (Windows)
 
 **Due modalità, decise in automatico dalle variabili d'ambiente** (`/api/config`):
 
@@ -31,6 +31,7 @@ App web installabile (PWA) per creare preventivi edili **a voce**: il dipendente
 | Logica di dominio + estrattore locale | ✅ 51 test vitest |
 | E2E (desktop 1366×768 e telefono) | ✅ 58 controlli Playwright |
 | Database con RLS, endpoint Gemini, `/admin` | ✅ scritti, da provare con chiavi reali |
+| **v0.3.1** Correzioni pre-beta: limite audio sotto i 4,5 MB di Netlify, tetto giornaliero AI, preventivi inviati immutabili nel database, registro estrazioni non falsificabile, errori 4xx espliciti | ✅ 29 controlli SQL + 20 test API |
 | PDF generato dal server e invio WhatsApp | ⏳ beta |
 
 Attivazione dei servizi e installazione sul PC del cliente: **[docs/ATTIVAZIONE-SERVIZI.md](docs/ATTIVAZIONE-SERVIZI.md)**.
@@ -73,6 +74,7 @@ ORG_ID=<org_id> npm run catalog:import
 npm run dev          # http://localhost:3000
 npm test             # test di dominio ed estrattore locale
 npm run build && npm start   # poi, in un altro terminale:
+npm run test:db      # migrazioni su un Postgres 16 temporaneo (serve PostgreSQL installato)
 npm run test:e2e     # E2E Playwright in modalità prova (pip install playwright && playwright install chromium)
 npm run typecheck
 ```
@@ -118,3 +120,15 @@ tests/                       vitest
 - Audio non conservato; trascrizioni in `extraction_runs` con conservazione 12 mesi (job di pulizia da schedulare).
 - Feedback senza dati del cliente finale.
 - Da preparare: informativa per i clienti di Arte e Mestiere, nomina dei fornitori come responsabili del trattamento.
+
+## Sicurezza e limiti (v0.3.1)
+
+| Rischio | Protezione | Dove |
+|---|---|---|
+| Richiesta oltre il limite di Netlify (6 MB, ~4,5 MB per dati binari) | audio max 4 MB, richiesta max 4,4 MB; registratore a 32 kbps che si ferma a 10 minuti o a 3,6 MB e compila subito | `src/lib/server/request-guards.ts`, `useRecorder.ts` |
+| Spesa AI fuori controllo (account rubato, ciclo) | tetto per utente e per azienda sulle ultime 24 ore, conteggio dal database; se il conteggio fallisce si nega | `ai_usage()` in `0002`, `/api/estrai` |
+| Preventivo inviato modificato o cancellato | trigger: solo bozza → inviato → accettato/rifiutato/scaduto; contenuto e voci immutabili; `sent_at` scritto dal database; valido anche per la service role | `quotes_guard`, `quote_items_guard` |
+| Registro estrazioni falsificato | `user_id = auth.uid()` obbligatorio; nessun UPDATE possibile | policy `er_insert`/`fb_insert`, trigger `*_append_only` |
+| Corpo malformato → errore 500 | parse protetto, limiti di dimensione prima del parse, 400/413/415 espliciti | `parseDraftField`, `checkAudio` |
+
+**Limite dichiarato:** il codice di controllo SHA-256 dei preventivi e dei backup in modalità prova non ha chiave ed è salvato accanto ai dati: rileva modifiche accidentali, non una manomissione deliberata. La garanzia vera (registro lato server in sola aggiunta, firma HMAC) è il punto 5 della revisione, previsto durante la beta.

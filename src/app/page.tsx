@@ -12,7 +12,7 @@ import { DEFAULT_VAT_RULE, vatFor, type VatRule } from '@/lib/domain/vat';
 import { newRecord, setStatus, verifyRecord, duplicate, clientsFrom, findClient, type QuoteRecord, type ClientCard } from '@/lib/domain/archive';
 import { applyCatalogEdits, type CatalogEdit } from '@/lib/domain/catalog-edit';
 import { buildBackup, verifyBackup, feedbackReport, type FeedbackEntry } from '@/lib/domain/backup';
-import { useRecorder } from '@/components/useRecorder';
+import { useRecorder, RECORDER } from '@/components/useRecorder';
 import { useDictation } from '@/components/useDictation';
 import { FeedbackDialog } from '@/components/FeedbackDialog';
 import { QuoteSheet, quoteText } from '@/components/QuoteSheet';
@@ -32,6 +32,14 @@ const download = (name: string, data: unknown) => {
   const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 const stamp = () => new Date().toISOString().slice(0, 10);
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+/** Messaggi per gli errori senza corpo JSON (risposte della piattaforma, non della nostra API). */
+function apiErrorMessage(status: number): string {
+  if (status === 413) return 'Registrazione troppo lunga: dividi la dettatura in più parti.';
+  if (status === 429) return 'Limite giornaliero di dettature raggiunto: riprova più tardi o scrivi le voci a mano.';
+  if (status === 502 || status === 503 || status === 504) return 'Servizio momentaneamente non disponibile: riprova tra poco.';
+  return `Errore ${status}: riprova.`;
+}
 
 /**
  * App a schede: Preventivo (detta → controlla → PDF), Archivio (preventivi e clienti), Listino, Impostazioni.
@@ -61,6 +69,7 @@ export default function Home() {
   const proposed = useRef(new Set<string>()), corrected = useRef(new Set<string>()), fields = useRef(new Set<string>());
   const rec = useRecorder();
   const dict = useDictation();
+  const compileRef = useRef<(text: string, audio?: Blob | null) => Promise<void>>(async () => {});
   const demo = !cfg?.ai;
 
   const catalog = useMemo(() => applyCatalogEdits(catalogBase, edits, extra, true), [catalogBase, edits, extra]);
@@ -135,8 +144,9 @@ export default function Home() {
         if (audio) fd.set('audio', audio, 'dettatura');
         const res = await fetch('/api/estrai', { method: 'POST', body: fd });
         if (res.status === 401) { location.href = '/login'; return; }
-        const j = await res.json();
-        if (!res.ok) { setStatusMsg(j.error ?? 'Errore, riprova.'); return; }
+        // Un rifiuto della piattaforma (es. 413 di Netlify) può non essere JSON: mai dare per scontato il formato.
+        const j = await res.json().catch(() => null);
+        if (!res.ok || !j) { setStatusMsg(j?.error ?? apiErrorMessage(res.status)); return; }
         r = j; heard = j.transcript || text;
       }
       r.draft.items.filter((v) => v.needsCheck).forEach((v) => proposed.current.add(v.id));
@@ -146,6 +156,7 @@ export default function Home() {
       setStatusMsg(parts.length ? `Fatto: ${parts.join(', ')}.${r.notes.length ? ' ' + r.notes.join(', ') + '.' : ''}` : 'Non ho trovato lavorazioni nuove: prova a dire lavorazione e misura.');
     } catch { setStatusMsg('Connessione assente: riprova.'); } finally { setBusy(false); }
   }
+  compileRef.current = compile;
   async function onMic() {
     if (demo) {
       if (!dict.supported) { setStatusMsg('Dettatura non disponibile in questo browser: usa Edge o Chrome, oppure scrivi qui sotto.'); return; }
@@ -153,7 +164,11 @@ export default function Home() {
       else dict.start();
     } else {
       if (rec.recording) { const blob = await rec.stop(); if (blob) await compile(typed, blob); setTyped(''); }
-      else await rec.start();
+      else {
+        // Se la registrazione si ferma da sola (tempo o dimensione massimi) si compila subito: nessun audio perso.
+        rec.onAutoStop((blob) => { if (blob) void compileRef.current('', blob); });
+        await rec.start();
+      }
     }
   }
   const listening = demo ? dict.listening : rec.recording;
@@ -219,7 +234,7 @@ export default function Home() {
     if (!current) return;
     const next = await setStatus({ ...current, draft }, s);
     setRecords((rs) => rs.map((r) => (r.id === next.id ? next : r)));
-    if (s === 'inviato') { setStatusMsg(`${next.number} segnato come inviato: ora è protetto da modifiche (impronta SHA-256).`); setFbOpen(true); }
+    if (s === 'inviato') { setStatusMsg(`${next.number} segnato come inviato: ora è bloccato in sola lettura, con un codice di controllo per verificarne il contenuto.`); setFbOpen(true); }
   }
 
   // ---- impostazioni, listino, dati ----
@@ -300,7 +315,9 @@ export default function Home() {
             <button className={'mic' + (listening ? ' rec' : '')} onClick={onMic} disabled={busy || !cfg} aria-pressed={listening}
               aria-label={listening ? 'Ferma e compila' : 'Premi e parla'}>{listening ? '■' : '🎙'}</button>
             <p className="muted" role="status" aria-live="polite">
-              {dict.error ?? rec.error ?? (listening ? 'Ti ascolto… premi di nuovo per compilare.' : busy ? 'Sto compilando…' : status || 'Premi e parla: cliente, lavorazioni e misure.')}
+              {dict.error ?? rec.error ?? (listening
+                ? `Ti ascolto…${!demo ? ` ${mmss(rec.elapsed)} / ${mmss(RECORDER.maxSeconds)}` : ''} premi di nuovo per compilare.`
+                : busy ? 'Sto compilando…' : ([rec.notice, status].filter(Boolean).join(' ') || 'Premi e parla: cliente, lavorazioni e misure.'))}
             </p>
             {dict.listening && dict.interim && <p className="interim">«{dict.interim}»</p>}
             <form className="typed" onSubmit={(e) => { e.preventDefault(); compile(typed).then(() => setTyped('')); }}>
@@ -353,8 +370,8 @@ export default function Home() {
             <section className={'card docbar' + (readOnly ? ' locked' : '')}>
               <div className="row between">
                 <div><b>Preventivo {current.number}</b> <span className={'st st-' + current.status}>{STATUS_LABEL[current.status]}</span>
-                  {integrity === true && <span className="muted small"> · 🔒 impronta verificata</span>}
-                  {integrity === false && <span className="err small"> · ⚠ contenuto diverso da quello inviato</span>}
+                  {integrity === true && <span className="muted small" title="Il contenuto corrisponde al codice di controllo calcolato all'invio"> · 🔒 contenuto invariato dall'invio</span>}
+                  {integrity === false && <span className="err small"> · ⚠ il contenuto non corrisponde a quello inviato: confronta con il PDF consegnato</span>}
                 </div>
                 <div className="row">
                   {current.status === 'inviato' && <><button className="btn sm0" onClick={() => changeStatus('accettato')}>✓ Accettato</button>
