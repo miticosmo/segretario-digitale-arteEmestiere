@@ -12,7 +12,10 @@
     "test:watch": "vitest",
     "catalog:import": "tsx scripts/import-catalog.ts",
     "test:e2e": "python3 scripts/e2e_demo.py http://localhost:3000",
-    "test:db": "bash scripts/test-db.sh"
+    "test:db": "bash scripts/test-db.sh",
+    "eval": "tsx --conditions=react-server eval/run.ts",
+    "eval:manifest": "tsx eval/manifest.ts",
+    "eval:from-sheet": "tsx eval/from-sheet.ts"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",

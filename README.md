@@ -74,6 +74,7 @@ ORG_ID=<org_id> npm run catalog:import
 npm run dev          # http://localhost:3000
 npm test             # test di dominio ed estrattore locale
 npm run build && npm start   # poi, in un altro terminale:
+npm run eval         # banco di prova delle dettature (vedi eval/README.md)
 npm run test:db      # migrazioni su un Postgres 16 temporaneo (serve PostgreSQL installato)
 npm run test:e2e     # E2E Playwright in modalità prova (pip install playwright && playwright install chromium)
 npm run typecheck

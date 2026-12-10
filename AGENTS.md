@@ -28,6 +28,7 @@ Lingua: interfaccia, commenti e messaggi di commit in **italiano**.
 - Modifiche a `supabase/migrations/`: nuova migrazione numerata (mai modificare una già applicata) e `npm run test:db` deve passare.
 - Modifiche alla logica di dominio (`src/lib/domain/`, `src/lib/ai/`) = test nuovi o aggiornati in `tests/`.
 - Modifiche al prompt di estrazione: aggiornare `PROMPT_VERSION` in `src/lib/ai/prompt.ts`.
+- Modifiche a `src/lib/ai/`, `local-extract.ts`, `merge.ts` o al listino: `npm run eval -- --split dev --check-baseline` non deve peggiorare. Mai modificare `eval/golden/test.jsonl` una volta congelato, e mai migliorare il prompt guardando i casi di test.
 - Commit piccoli e descrittivi in italiano (es. `fix: misura a lettere "trentuno" non riconosciuta`).
 - Versioni: tag `vX.Y.Z[-alpha|-beta]` e voce in README.
 

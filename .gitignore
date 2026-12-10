@@ -6,3 +6,8 @@ node_modules
 coverage
 tsconfig.tsbuildinfo
 next-env.d.ts
+
+# Banco di prova: audio (dati personali, mai nel repository) e rapporti generati
+eval/audio/*
+!eval/audio/.gitkeep
+eval/reports/

@@ -1,0 +1,11 @@
+{
+  "locale:dev": {
+    "inventedTotal": 0,
+    "qtyExact": 0.9,
+    "askCaught": 0.6666666666666666,
+    "recall": 0.9230769230769231,
+    "datasetSha": {
+      "dev.jsonl": "e03dd7f10207cfbaad16ca95d4447b1e57fc5507d583dc5fa036040f0057fdd8"
+    }
+  }
+}
