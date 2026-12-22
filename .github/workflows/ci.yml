@@ -1,0 +1,80 @@
+# Controlli automatici: devono passare prima di ogni unione su main
+# (ogni push su main ripubblica l'app su Netlify).
+name: Controlli
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  app:
+    name: Tipi, test e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      # Build senza chiavi: l'app parte in modalità prova, come nelle anteprime Netlify
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: next-build
+          path: .next
+          include-hidden-files: true
+          retention-days: 1
+
+  db:
+    name: Migrazioni Supabase
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installa PostgreSQL 16
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-16 postgresql-client-16
+      - run: bash scripts/test-db.sh
+        env:
+          PGBIN: /usr/lib/postgresql/16/bin
+
+  e2e:
+    name: E2E modalità prova
+    needs: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: next-build
+          path: .next
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright && playwright install --with-deps chromium
+      - name: Avvia l'app e lancia gli E2E
+        run: |
+          npm start -- -p 3000 > next.log 2>&1 &
+          npx --yes wait-on@8 -t 60000 http://localhost:3000
+          python3 scripts/e2e_demo.py http://localhost:3000
+      - if: failure()
+        run: cat next.log || true
